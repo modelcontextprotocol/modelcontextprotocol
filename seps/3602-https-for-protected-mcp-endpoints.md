@@ -1,10 +1,10 @@
-# SEP-0000: Require HTTPS for Protected MCP Server Endpoints
+# SEP-3602: Require HTTPS for Protected MCP Server Endpoints
 
 - **Type**: Standards Track
 - **Created**: 2026-11-29
 - **Author(s)**: Den Delimarsky (@localden)
 - **Sponsor**: None
-- **PR**: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/0000
+- **PR**: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/3602
 
 ## Abstract
 
