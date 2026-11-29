@@ -36,19 +36,21 @@ Visit the MCP Registry at [registry.modelcontextprotocol.io](https://registry.mo
 TypeScript-based servers can be used directly with `npx`:
 
 ```bash
-npx -y @modelcontextprotocol/server-memory
+npx -y @modelcontextprotocol/server-memory@2.2.2
 ```
 
 Python-based servers can be used with `uvx` (recommended) or `pip`:
 
 ```bash
 # Using uvx
-uvx mcp-server-git
+uvx mcp-server-git@2026.11.27
 
 # Using pip
-pip install mcp-server-git
+pip install mcp-server-git==2026.11.27
 python -m mcp_server_git
 ```
+
+Always specify an exact version, as shown above. Check the package's npm or PyPI page for the current version, and update the pin when a security fix is released. The pin doesn't cover the package's dependencies. See [Local Server Security](/docs/tutorials/security/local-server-security#check-provenance-before-you-install).
 
 ### Configuring with Claude
 
@@ -59,13 +61,16 @@ To use an MCP server with Claude, add it to your configuration:
   "mcpServers": {
     "memory": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-memory"]
+      "args": ["-y", "@modelcontextprotocol/server-memory@2.2.2"],
+      "env": {
+        "MEMORY_FILE_PATH": "/path/to/memory.jsonl"
+      }
     },
     "filesystem": {
       "command": "npx",
       "args": [
         "-y",
-        "@modelcontextprotocol/server-filesystem",
+        "@modelcontextprotocol/server-filesystem@2.4.1",
         "/path/to/allowed/files"
       ]
     }
