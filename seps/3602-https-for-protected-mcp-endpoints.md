@@ -31,7 +31,7 @@ In the draft specification, the first list item under [Communication Security](h
 
 ## Rationale
 
-A commenter on #3361 agreed with the direction and asked for a loopback exception to keep local HTTP servers compliant. Section 1.5 allows `http` only for loopback redirect URIs, and [RFC 9728 Section 1.2](https://datatracker.ietf.org/doc/html/rfc9728#section-1.2) defines a resource identifier as an `https` URL, so an exception would conflict with both.
+Naming these endpoints makes the Section 1.5 requirement explicit and testable for MCP servers. There is no loopback exception because Section 1.5 allows `http` only for loopback redirect URIs, and [RFC 9728 Section 1.2](https://datatracker.ietf.org/doc/html/rfc9728#section-1.2) defines a resource identifier as an `https` URL.
 
 ## Backward Compatibility
 
