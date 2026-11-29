@@ -28,7 +28,7 @@ description: "Require HTTPS for Protected MCP Server Endpoints"
 
 ## Abstract
 
-This SEP requires HTTPS for MCP server endpoints that accept access tokens or serve Protected Resource Metadata. The rule has no loopback exception. The use of loopback `http` for development and testing stays as it is.
+This SEP requires HTTPS for MCP server endpoints that accept access tokens and for Protected Resource Metadata URLs. The rule has no loopback exception. The use of loopback `http` for development and testing stays as it is.
 
 ## Motivation
 
@@ -44,20 +44,21 @@ In the draft specification, the first list item under [Communication Security](h
  Specifically:
 
 -1. All authorization server endpoints **MUST** be served over HTTPS.
-+1. All authorization server endpoints, and all MCP server endpoints that accept
-+   access tokens or serve Protected Resource Metadata, **MUST** be served over HTTPS.
++1. All authorization server endpoints, all MCP server endpoints that accept access
++   tokens, and all Protected Resource Metadata URLs, including the one in
++   `resource_metadata`, **MUST** use HTTPS.
  1. All redirect URIs **MUST** be either `localhost` or use HTTPS.
 ```
 
 ## Rationale
 
-Naming these endpoints makes the Section 1.5 requirement explicit for MCP servers. Removing the list and relying on the reference would also close the gap, but implementers would have to find the requirement in OAuth 2.1. There is no loopback exception because Section 1.5 allows `http` only for loopback redirect URIs, and [RFC 9728 Section 1.2](https://datatracker.ietf.org/doc/html/rfc9728#section-1.2) defines a resource identifier as an `https` URL.
+The change makes the Section 1.5 requirement explicit for MCP servers. It names the metadata URL because `resource_metadata` can point to another host. Removing the list and relying on the reference would also close the gap, but implementers would have to find the requirement in OAuth 2.1. There is no loopback exception because Section 1.5 allows `http` only for loopback redirect URIs, and [RFC 9728 Section 1.2](https://datatracker.ietf.org/doc/html/rfc9728#section-1.2) defines a resource identifier as an `https` URL.
 
 ## Backward Compatibility
 
-There are no message or schema changes, so a server that does not move keeps working. The number of affected servers is not known.
+There are no message or schema changes, so a server that does not move works as it does today. The number of affected servers is not known.
 
-A protected server that clients reach over plain HTTP already does not meet Section 1.5 and has to move to HTTPS. The move changes its URL, so everything that uses the old URL has to change, such as the metadata `resource` value, the token audience and client settings. A protected local server used outside development needs a certificate that its clients trust.
+A protected server that clients reach over plain HTTP already does not meet Section 1.5 and has to move to HTTPS. The move changes its URL, so everything that uses the old URL has to change, such as the metadata `resource` value, the token audience and client settings. A server that advertises an `http` metadata URL has to advertise an `https` one. A protected local server used outside development needs a certificate that its clients trust.
 
 SDKs, guides and the conformance suite use `http` on loopback addresses for development and testing, and this SEP does not ask them to change. Authorization server endpoints already work this way: the specification has no exception, and the [security best practices](https://modelcontextprotocol.io/docs/draft/tutorials/security/security_best_practices#oauth-authorization-url-validation) accept loopback `http` during local development.
 
@@ -67,4 +68,4 @@ HTTPS protects access tokens and the metadata in transit. The requirement does n
 
 ## Reference Implementation
 
-None yet. The [conformance suite](https://github.com/modelcontextprotocol/conformance) does not check this. It needs `sep-3602.yaml` and a check that fails when a protected server's MCP endpoint or metadata URL uses `http`, unless both are on loopback.
+None yet. The [conformance suite](https://github.com/modelcontextprotocol/conformance) does not check this. It needs `sep-3602.yaml` and a check that fails when a protected server's MCP endpoint or metadata URL is not `https`. The check accepts loopback `http` only when the server under test is on loopback.
