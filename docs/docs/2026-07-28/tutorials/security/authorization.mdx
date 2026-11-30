@@ -707,39 +707,42 @@ For per-tool authorization with `[Authorize]`, see [Identity and Role Propagatio
 
 ### Opaque Tokens
 
-If your authorization server issues opaque tokens, use its SDK or validation API (if one is available). If it supports [token introspection](https://datatracker.ietf.org/doc/html/rfc7662), its metadata lists the endpoint as `introspection_endpoint`.
+If your authorization server issues opaque tokens, use its SDK or validation API if it has one. If it supports [token introspection](https://datatracker.ietf.org/doc/html/rfc7662), its metadata lists the endpoint as `introspection_endpoint`.
 
 <Note>
   To call the introspection endpoint, your MCP server needs its own credentials
   at the authorization server, with permission to introspect tokens issued for
-  your MCP server. If those credentials lack the required permissions, the
-  authorization server might not return an error, and instead report valid
-  tokens as inactive, leading to rejection.
+  it. Without that permission, the authorization server might report valid
+  tokens as inactive instead of returning an error.
 </Note>
 
 With introspection, reject the token unless the response meets all of these:
 
-| Field    | Requirement                                    |
-| -------- | ---------------------------------------------- |
-| `active` | Must be `true`.                                |
-| `aud`    | Must be present and contain your server's URL. |
-| `scope`  | Must include the scopes your server requires.  |
-| `exp`    | Must be in the future.                         |
+| Field    | Requirement                                                                   |
+| -------- | ----------------------------------------------------------------------------- |
+| `active` | Must be `true`.                                                               |
+| `aud`    | Must be present and contain the expected audience, usually your server's URL. |
+| `exp`    | Must be in the future.                                                        |
+
+Don't reject a token for a missing scope. Pass its `scope` values to the SDK, which answers a missing scope with a `403` challenge, so the client can request it. Rejecting the token produces a `401`.
 
 <Note>
-  RFC 7662 makes `aud`, `scope`, and `exp` optional, and some authorization
-  servers might not include them. Check your introspection response and enable
-  any missing fields if the authorization server allows it. Reject any token
-  whose response lacks required fields.
+  RFC 7662 makes `aud`, `scope`, and `exp` optional. Check that your
+  authorization server returns them, and enable any that it omits. Reject a
+  token whose response lacks `aud` or `exp`.
 </Note>
 
-If the introspection endpoint can't be reached or returns an error, respond to the client with a `5xx` status, not a `401`. A `401` response from the MCP server will result in the client attempting to sign the user in again. This also covers a `401` from the introspection endpoint, which means the authorization server rejected your MCP server's own credentials to introspect the token, not the user's token.
+If the introspection endpoint can't be reached or returns an error, answer the client with a `5xx`. A `401` makes the client sign the user in again. This includes a `401` from the introspection endpoint, which means the authorization server rejected your MCP server's credentials.
 
-If you cache tokens or results, encrypt the tokens and delete each entry no later than the token expiration time.
+If you cache tokens or results, encrypt the tokens and delete each entry by the time its token expires.
 
-With the TypeScript and Python SDKs, validate the token in your verifier. The SDK compares the `resource` value your verifier returns with your server's URL, but it doesn't check the token's audience. Check `aud` yourself before returning `resource`.
+With the TypeScript and Python SDKs, validate the token in your verifier. With `expectedResource` (TypeScript) or `validate_token_resource` (Python) set, as in the examples above, the SDK compares the `resource` value your verifier returns with your server's URL. It doesn't check the token's audience, so check `aud` before you return `resource`. If introspection fails, throw from the verifier and the client gets a `5xx`. In TypeScript, throw an error that isn't an `OAuthError`. In Python, raise an exception instead of returning `None`.
 
-For MCP servers written in C#, use your authorization server's ASP.NET Core library in place of `AddJwtBearer`, if one exists. Otherwise, if the authorization server supports introspection, use `AddOAuth2Introspection` from the [`Duende.AspNetCore.Authentication.OAuth2Introspection`](https://www.nuget.org/packages/Duende.AspNetCore.Authentication.OAuth2Introspection) package. The handler requires the developer to implement `aud` validation in its `OnTokenValidated` event.
+For MCP servers written in C#, use your authorization server's ASP.NET Core library in place of `AddJwtBearer`, if one exists. Otherwise, if the authorization server supports introspection, use `AddOAuth2Introspection` from the [`Duende.AspNetCore.Authentication.OAuth2Introspection`](https://www.nuget.org/packages/Duende.AspNetCore.Authentication.OAuth2Introspection) package. With this handler:
+
+- Check `aud` in the `OnTokenValidated` event. The handler doesn't validate it.
+- In `OnAuthenticationFailed`, check `context.Error` and throw unless the token is inactive, so the client gets a `500`. The handler answers an introspection failure with a `401`, the same as an inactive token.
+- Write the `401` and `403` challenges elsewhere, such as in an `IAuthorizationMiddlewareResultHandler`. The handler has no `OnChallenge` or `OnForbidden` event, and its `401` has no `WWW-Authenticate` header.
 
 ### Deploying Beyond Localhost
 
