@@ -2,7 +2,7 @@
 
 This document lists current maintainers in the Model Context Protocol project.
 
-**Last updated:** November 15, 2026
+**Last updated:** December 1, 2026
 
 ## Lead Maintainers
 
@@ -22,6 +22,8 @@ This document lists current maintainers in the Model Context Protocol project.
 
 - [Justin Spahr-Summers](https://github.com/jspahrsummers) (Co-Inventor, Lead Maintainer Emeritus)
 - [Basil Hosmer](https://github.com/bhosmer-ant) (Core Maintainer Emeritus)
+- [Inna Harper](https://github.com/ihrpr) (Core Maintainer Emeritus)
+- [Jerome Swannack](https://github.com/jerome3o) (Maintainer Emeritus)
 - [Che Liu](https://github.com/pwwpche) (Core Maintainer Emeritus)
 - [Nick Aldridge](https://github.com/000-000-000-000-000) (Core Maintainer Emeritus)
 
@@ -87,15 +89,12 @@ For this first release, two of the [Lead Maintainers](https://modelcontextprotoc
 
 ### Python SDK
 
-- [Inna Harper](https://github.com/ihrpr)
-- [Jerome Swannack](https://github.com/jerome3o)
 - [Marcelo Trylesinski](https://github.com/Kludex)
 - [Max Isbey](https://github.com/maxisbey)
 - [Felix Weinberger](https://github.com/felixweinberger)
 
 ### TypeScript SDK
 
-- [Inna Harper](https://github.com/ihrpr)
 - [Felix Weinberger](https://github.com/felixweinberger)
 - [Olivier Chafik](https://github.com/ochafik)
 - [Konstantin Konstantinov](https://github.com/KKonstantinov)
@@ -221,7 +220,6 @@ For this first release, two of the [Lead Maintainers](https://modelcontextprotoc
 
 - [Peter Alexander](https://github.com/poita)
 - [Luca Chang](https://github.com/LucaButBoring)
-- [Inna Harper](https://github.com/ihrpr)
 
 ### MCP Apps Working Group
 
