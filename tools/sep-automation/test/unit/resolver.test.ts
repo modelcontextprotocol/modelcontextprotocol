@@ -8,6 +8,7 @@ const MEMBERS: Record<string, string[]> = {
   'python-sdk': ['sdk', 'core'],
   'transport-wg': ['group-member', 'core'],
   'auth-ig': ['interest-member'],
+  maintainers: ['ladder-maintainer'],
   members: ['ladder-member'],
 };
 
@@ -21,14 +22,21 @@ const BASE = [
   team('sdk-maintainers', 'steering-committee'),
   team('python-sdk', 'sdk-maintainers'),
   team('transport-wg', 'working-groups'),
+  team('interest-groups'),
   team('auth-ig', 'interest-groups'),
+  team('maintainers'),
   team('members'),
 ];
-const SEPARATE = [...BASE, team('working-groups'), team('interest-groups')];
-const NESTED = [
-  ...BASE,
-  team('working-groups', 'steering-committee'),
-  team('interest-groups', 'steering-committee'),
+const SEPARATE = [...BASE, team('working-groups')];
+const NESTED = [...BASE, team('working-groups', 'steering-committee')];
+const SPONSOR_TEAMS = [
+  'core-maintainers',
+  'maintainers',
+  'python-sdk',
+  'sdk-maintainers',
+  'steering-committee',
+  'transport-wg',
+  'working-groups',
 ];
 
 function createResolver(teams: ReturnType<typeof team>[]) {
@@ -46,25 +54,26 @@ describe('MaintainerResolver', () => {
   it.each([
     ['separate', SEPARATE],
     ['nested under steering-committee', NESTED],
-  ])('finds the same sponsors with the group teams %s', async (_name, teams) => {
+  ])('finds the same sponsors with working-groups %s', async (_name, teams) => {
     const { resolver, getTeamMembers, logger } = createResolver(teams);
-    for (const user of ['core', 'sdk', 'group-member', 'interest-member']) {
+    for (const user of ['core', 'sdk', 'group-member', 'ladder-maintainer']) {
       expect(await resolver.canSponsor(user)).toBe(true);
     }
-    for (const user of ['outsider', 'ladder-member']) {
+    for (const user of ['outsider', 'ladder-member', 'interest-member']) {
       expect(await resolver.canSponsor(user)).toBe(false);
     }
-    // Every team except `members`, each read once
-    expect(getTeamMembers).toHaveBeenCalledTimes(teams.length - 1);
+    expect(getTeamMembers.mock.calls.map(([, slug]) => slug).sort()).toEqual(SPONSOR_TEAMS);
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it('warns about a missing root team and keeps the others', async () => {
-    const { resolver, logger } = createResolver(
-      SEPARATE.filter(t => t.slug !== 'interest-groups')
-    );
+    const { resolver, logger } = createResolver(BASE.filter(t => t.slug !== 'transport-wg'));
     expect(await resolver.canSponsor('core')).toBe(true);
-    expect(await resolver.canSponsor('interest-member')).toBe(false);
-    expect(logger.warn).toHaveBeenCalledOnce();
+    expect(await resolver.canSponsor('ladder-maintainer')).toBe(true);
+    expect(await resolver.canSponsor('group-member')).toBe(false);
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      { teams: ['working-groups'] },
+      expect.any(String)
+    );
   });
 });

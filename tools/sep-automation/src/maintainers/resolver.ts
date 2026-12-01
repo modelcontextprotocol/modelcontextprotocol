@@ -8,13 +8,14 @@ import type { GitHubClient } from "../github/client.js";
 
 /**
  * The root teams whose members (including all subteam members) can sponsor SEPs.
- * Listed separately so that the result doesn't depend on whether the group teams
- * nest under steering-committee.
+ * working-groups is listed so that it counts whether or not it nests under
+ * steering-committee. Interest groups can't sponsor, so interest-groups must not
+ * nest under any of these: a parent team's members include its subteams' members.
  */
 const SPONSOR_ROOT_TEAMS = [
   "steering-committee",
+  "maintainers",
   "working-groups",
-  "interest-groups",
 ];
 
 export class MaintainerResolver {
