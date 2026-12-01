@@ -2,7 +2,7 @@
 
 This document lists current maintainers in the Model Context Protocol project.
 
-**Last updated:** November 15, 2026
+**Last updated:** December 1, 2026
 
 ## Lead Maintainers
 
