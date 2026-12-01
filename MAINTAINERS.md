@@ -87,7 +87,6 @@ For this first release, two of the [Lead Maintainers](https://modelcontextprotoc
 
 ### Python SDK
 
-- [Inna Harper](https://github.com/ihrpr)
 - [Jerome Swannack](https://github.com/jerome3o)
 - [Marcelo Trylesinski](https://github.com/Kludex)
 - [Max Isbey](https://github.com/maxisbey)
@@ -95,7 +94,6 @@ For this first release, two of the [Lead Maintainers](https://modelcontextprotoc
 
 ### TypeScript SDK
 
-- [Inna Harper](https://github.com/ihrpr)
 - [Felix Weinberger](https://github.com/felixweinberger)
 - [Olivier Chafik](https://github.com/ochafik)
 - [Konstantin Konstantinov](https://github.com/KKonstantinov)
@@ -221,7 +219,6 @@ For this first release, two of the [Lead Maintainers](https://modelcontextprotoc
 
 - [Peter Alexander](https://github.com/poita)
 - [Luca Chang](https://github.com/LucaButBoring)
-- [Inna Harper](https://github.com/ihrpr)
 
 ### MCP Apps Working Group
 
