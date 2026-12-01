@@ -1,11 +1,11 @@
-# SEP-0000: Host Validation for DNS Rebinding Protection in Streamable HTTP
+# SEP-3609: Host Validation for DNS Rebinding Protection in Streamable HTTP
 
 - **Status**: Draft
 - **Type**: Standards Track
 - **Created**: 2026-09-23
 - **Author(s)**: Luc Dao (@daoluc)
 - **Sponsor**: Paul Carleton (@pcarleton)
-- **PR**: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/{NUMBER}
+- **PR**: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/3609
 
 ## Abstract
 
