@@ -265,11 +265,14 @@ export class GitHubClient {
   }
 
   /**
-   * Get all teams descended from a root team (including the root itself).
+   * Get all teams descended from the root teams (including the roots).
    * Uses listOrgTeams and follows parent links, avoiding the need for admin
    * permissions that listChildInOrg requires.
    */
-  async getAllDescendantTeams(org: string, rootTeamSlug: string): Promise<string[]> {
+  async getAllDescendantTeams(
+    org: string,
+    rootTeamSlugs: readonly string[]
+  ): Promise<{ teams: string[]; missingRoots: string[] }> {
     const allTeams = await this.listOrgTeams(org);
 
     // Build a map of team slug -> team for quick lookup
@@ -278,31 +281,25 @@ export class GitHubClient {
       teamBySlug.set(team.slug, team);
     }
 
-    // Find the root team
-    const rootTeam = teamBySlug.get(rootTeamSlug);
-    if (!rootTeam) {
-      // Root team not found, return just the slug in case it exists but isn't visible
-      return [rootTeamSlug];
-    }
+    const roots = new Set(rootTeamSlugs);
+    const teams = new Set<string>();
 
-    // Find all teams that have the root team as an ancestor
-    const descendants: string[] = [rootTeamSlug];
-
+    // Keep each team that is a root or has a root as an ancestor
     for (const team of allTeams) {
-      if (team.slug === rootTeamSlug) continue;
-
-      // Walk up the parent chain to see if we reach the root
       let current: GitHubTeam | undefined = team;
-      while (current?.parent) {
-        if (current.parent.slug === rootTeamSlug) {
-          descendants.push(team.slug);
+      while (current) {
+        if (roots.has(current.slug)) {
+          teams.add(team.slug);
           break;
         }
-        current = teamBySlug.get(current.parent.slug);
+        current = current.parent ? teamBySlug.get(current.parent.slug) : undefined;
       }
     }
 
-    return descendants;
+    return {
+      teams: [...teams],
+      missingRoots: rootTeamSlugs.filter(slug => !teamBySlug.has(slug)),
+    };
   }
 
   /**
