@@ -326,7 +326,7 @@ The server MUST NOT delete a task before its expiry, or an execution-claimed tas
 
 The client carries only the server-generated `taskId`, and the server MUST NOT require it to read, store, or forward any authorization artifact. A client that implements only the Tasks extension learns whether the tool ran from the `CallToolResult` body; an approval-aware client can also read it from the disposition (see Lifecycle and Task Status).
 
-A task still pending when its pending deadline passes completes as a terminal denial with `remediation: "undisclosed"` and a body that notes the expiry, unless Recovery in Submission and Recovery completes it as `failed` (see Deadlines and Retention); after such a denial, the client MUST NOT automatically repeat the call. The caller MAY explicitly initiate a new call with the same arguments. The server evaluates that call afresh. Actionable Denials defines when a repeated call is a retry.
+When a task completes as a terminal denial because its pending deadline passed, the client MUST NOT automatically repeat the call. The caller MAY explicitly initiate a new call with the same arguments. The server evaluates that call afresh. Actionable Denials defines when a repeated call is a retry.
 
 An approval-aware client SHOULD count one operation per `taskId`, even when two of its calls receive the same task (see the joined marker in Handling a Tool Call); a winning `tasks/cancel` on that task affects every caller observing it. An approval-aware client SHOULD persist task IDs durably, as the Tasks extension recommends, because it cannot otherwise rediscover a possibly-executed task once the task has ended.
 
