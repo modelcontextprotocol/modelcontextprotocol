@@ -24,6 +24,10 @@ jobs:
       (github.event_name == 'check_suite' &&
        startsWith(github.event.check_suite.head_branch, 'dependabot/'))
     runs-on: ubuntu-latest
+    # Holds the App key. No deployment record per comment or push.
+    environment:
+      name: mcp-commander
+      deployment: false
     steps:
       - uses: actions/create-github-app-token@v3
         id: app-token

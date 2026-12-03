@@ -55,6 +55,10 @@ jobs:
     needs: check-sep
     if: needs.check-sep.outputs.should_run == 'true'
     runs-on: ubuntu-latest
+    # Holds the App key. No deployment record per issue or PR event.
+    environment:
+      name: sep-automation - production
+      deployment: false
     permissions:
       contents: read
       issues: write

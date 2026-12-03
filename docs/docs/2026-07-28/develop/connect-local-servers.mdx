@@ -32,7 +32,7 @@ The Filesystem Server and many other MCP servers require Node.js to run. Verify 
 node --version
 ```
 
-If Node.js is not installed, download it from [nodejs.org](https://nodejs.org/). We recommend the LTS (Long Term Support) version for stability.
+If Node.js is not installed, download it from [nodejs.org](https://nodejs.org/). We recommend the LTS (Long Term Support) version for stability. The Filesystem Server requires Node.js 24 or later.
 
 ## Understanding MCP Servers
 
@@ -99,7 +99,7 @@ Replace the contents of the configuration file with the following JSON structure
       "command": "npx",
       "args": [
         "-y",
-        "@modelcontextprotocol/server-filesystem",
+        "@modelcontextprotocol/server-filesystem@2.4.1",
         "/Users/username/Desktop",
         "/Users/username/Downloads"
       ]
@@ -115,7 +115,7 @@ Replace the contents of the configuration file with the following JSON structure
       "command": "npx",
       "args": [
         "-y",
-        "@modelcontextprotocol/server-filesystem",
+        "@modelcontextprotocol/server-filesystem@2.4.1",
         "C:\\Users\\username\\Desktop",
         "C:\\Users\\username\\Downloads"
       ]
@@ -134,10 +134,17 @@ Replace `username` with your actual computer username. The paths listed in the `
 - `"filesystem"`: A friendly name for the server that appears in Claude Desktop
 - `"command": "npx"`: Uses Node.js's npx tool to run the server
 - `"-y"`: Automatically confirms the installation of the server package
-- `"@modelcontextprotocol/server-filesystem"`: The package name of the Filesystem Server
+- `"@modelcontextprotocol/server-filesystem@2.4.1"`: The package name and exact version of the Filesystem Server
 - The remaining arguments: Directories the server is allowed to access
 
 </Tip>
+
+<Note>
+**Pin the Version**
+
+Always specify an exact version, as shown above. Check the package's [npm page](https://www.npmjs.com/package/@modelcontextprotocol/server-filesystem) for the current version, and update the pin when a security fix is released. The pin doesn't cover the package's dependencies. See [Local Server Security](/docs/2026-07-28/tutorials/security/local-server-security#check-provenance-before-you-install).
+
+</Note>
 
 <Warning>
 **Security Consideration**
@@ -203,7 +210,7 @@ Review each request carefully before approving. You can always deny a request if
 If you encounter issues setting up or using the Filesystem Server, these solutions address common problems:
 
 <AccordionGroup>
-<Accordion title="Server not showing up in Claude / hammer icon missing">
+<Accordion title="Server not showing up in Claude">
 
 1. Restart Claude Desktop completely
 2. Check your `claude_desktop_config.json` file syntax
@@ -214,11 +221,11 @@ If you encounter issues setting up or using the Filesystem Server, these solutio
 <CodeGroup>
 
 ```bash macOS/Linux
-npx -y @modelcontextprotocol/server-filesystem /Users/username/Desktop /Users/username/Downloads
+npx -y @modelcontextprotocol/server-filesystem@2.4.1 /Users/username/Desktop /Users/username/Downloads
 ```
 
 ```powershell Windows
-npx -y @modelcontextprotocol/server-filesystem C:\Users\username\Desktop C:\Users\username\Downloads
+npx -y @modelcontextprotocol/server-filesystem@2.4.1 C:\Users\username\Desktop C:\Users\username\Downloads
 ```
 
 </CodeGroup>
@@ -279,7 +286,7 @@ If your configured server fails to load, and you see within its logs an error re
       "command": "npx",
       "args": [
         "-y",
-        "@modelcontextprotocol/server-filesystem",
+        "@modelcontextprotocol/server-filesystem@2.4.1",
         "C:\\Users\\username\\Desktop",
         "C:\\Users\\username\\Downloads"
       ],

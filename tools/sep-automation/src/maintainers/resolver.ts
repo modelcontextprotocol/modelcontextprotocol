@@ -7,9 +7,16 @@ import type { Config } from "../config.js";
 import type { GitHubClient } from "../github/client.js";
 
 /**
- * The root team whose members (including all subteam members) can sponsor SEPs.
+ * The root teams whose members (including all subteam members) can sponsor SEPs.
+ * working-groups is listed so that it counts whether or not it nests under
+ * steering-committee. Interest groups can't sponsor, so interest-groups must not
+ * nest under any of these: a parent team's members include its subteams' members.
  */
-const SPONSOR_ROOT_TEAM = "steering-committee";
+const SPONSOR_ROOT_TEAMS = [
+  "steering-committee",
+  "maintainers",
+  "working-groups",
+];
 
 export class MaintainerResolver {
   private readonly config: Config;
@@ -26,7 +33,7 @@ export class MaintainerResolver {
 
   /**
    * Load allowed sponsors from the API by finding all teams descended from
-   * steering-committee and collecting their members.
+   * the sponsor root teams and collecting their members.
    */
   private async ensureSponsorsLoaded(): Promise<Set<string>> {
     if (this.sponsorSet) {
@@ -41,16 +48,23 @@ export class MaintainerResolver {
     this.loadAttempted = true;
 
     try {
-      // Find all teams descended from the root team
+      // Find all teams descended from the root teams
       // This uses listOrgTeams + parent traversal, avoiding admin permissions
-      const allTeams = await this.github.getAllDescendantTeams(
-        this.config.targetOwner,
-        SPONSOR_ROOT_TEAM,
-      );
+      const { teams: allTeams, missingRoots } =
+        await this.github.getAllDescendantTeams(
+          this.config.targetOwner,
+          SPONSOR_ROOT_TEAMS,
+        );
+      if (missingRoots.length > 0) {
+        this.logger?.warn(
+          { teams: missingRoots },
+          "Sponsor root teams not found, their members can't sponsor",
+        );
+      }
 
       this.logger?.debug(
         { teams: allTeams },
-        "Discovered sponsor teams from steering-committee",
+        "Discovered sponsor teams from the root teams",
       );
 
       const allMembers = new Set<string>();
@@ -96,7 +110,7 @@ export class MaintainerResolver {
 
   /**
    * Check if a user can sponsor SEPs.
-   * Any member of steering-committee or its subteams can sponsor.
+   * Any member of a sponsor root team or its subteams can sponsor.
    */
   async canSponsor(username: string): Promise<boolean> {
     const sponsors = await this.ensureSponsorsLoaded();
