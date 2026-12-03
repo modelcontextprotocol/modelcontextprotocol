@@ -150,7 +150,7 @@ The server MUST NOT execute a tool on a requestable denial alone. When the decis
 
 The approval request may need input before or during the approval, such as a justification, a ticket reference, or fields of the backend's submission schema and forms. The server collects all of it on the task, as outstanding `inputRequests` (SEP-2322) on an `input_required` task, not through a standalone `elicitation/create`, which SEP-2260 disallows. The client answers with `inputResponses` via `tasks/update`. Before it acknowledges the `tasks/update`, the server MUST durably record each answer with its outstanding request key, so that recovery can finish delivery without asking again. Answers to keys that are not outstanding follow the Tasks extension. The task returns to `working` once no answer remains outstanding.
 
-- **Before submission.** The server MUST NOT submit the approval request until the input that the backend requires before it accepts the request is complete; that input becomes part of the recorded submission body. For a `url`-mode input request, the server MUST confirm with the backend that the input is complete; while an interaction that the user answered with `accept` is incomplete, it does not submit and can request the input again under a new key.
+- **Before submission.** The server MUST NOT submit the approval request until the input that the backend requires before it accepts the request is complete. Answers that the client gives through `inputResponses` become part of the recorded submission body; input entered on a form that the backend hosts stays with the backend, which reports its completion (see the backend contract in Submission and Recovery). For a `url`-mode input request, the server MUST confirm with the backend that the input is complete; while an interaction that the user answered with `accept` is incomplete, it does not submit and can request the input again under a new key.
 - **During the workflow.** When the backend requests more input, the task becomes `input_required` again, and the server delivers each answer to the backend, correlated to the outstanding request and identified as requester input. On recovery, while the task awaits approval, it delivers again each recorded answer to the submitted request that the backend's status does not show as accepted; the backend applies each answer at most once (see Submission and Recovery).
 - **Declined input.** If the client answers required input with `decline` or `cancel`, the server completes the pending task as a terminal denial and applies Cleanup (see Submission and Recovery). The body says that the input was declined.
 
@@ -301,7 +301,7 @@ The backend resolves the approval request into a terminal state (granted, denied
 
 **Failure.** A task MUST enter `failed` only before an execution claim; any failure after the claim MUST be a `completed` `CallToolResult` with `approved-not-executed`, `execution-error` or `outcome-unknown`, so that a possible side effect is never hidden behind `failed`. A `failed` task also cancels its approval request (see Cleanup in Submission and Recovery). Unlike a denial, `failed` reports no authorization outcome, so it places no restriction on calling again.
 
-**Transient failures.** If the server cannot reach its authorization decision point or the backend, to submit or to read status, or a check at execution fails for a transient reason, the task stays pending rather than entering `failed`: the server tries again with bounded exponential backoff and jitter until the pending deadline (see Deadlines and Retention), after which the task completes as expired. A submission of a task awaiting approval that has no stored handle at its last-acceptance time instead completes the task as `failed` (see Recovery in Submission and Recovery).
+**Transient failures.** If the server cannot reach its authorization decision point or the backend, to submit, to deliver an answer or to read status, or a check at execution fails for a transient reason, the task stays pending rather than entering `failed`: the server tries again with bounded exponential backoff and jitter until the pending deadline (see Deadlines and Retention), after which the task completes as expired. A submission of a task awaiting approval that has no stored handle at its last-acceptance time instead completes the task as `failed` (see Recovery in Submission and Recovery).
 
 #### Denial Envelope
 
@@ -508,14 +508,14 @@ Required before Final (this introduces observable protocol behavior). Per SEP-21
 
 A conformance scenario plus a `sep-NNNN.yaml` traceability file is required for Final, covering these MCP-observable statements:
 
-- a requestable denial from a request that declared the Tasks extension returns a task without executing the tool, and one from a request that did not returns `-32021` and creates no task;
+- a requestable denial from a request that declared the Tasks extension returns a task without executing the tool, unless a creation limit applies or the backend needs input that the call's declared capabilities cannot request, each of which gets an immediate denial and no task; one from a request that did not declare the Tasks extension returns `-32021` and creates no task;
 - approval resumes execution at most once;
 - a terminal denial is a `completed` task whose `CallToolResult` body (not only `_meta`) marks it `denied-not-executed`, distinct from an execution error;
 - a changed call (tool, arguments, caller, or pinned object identity or revision) requires a new approval; for example, a changed draft revision prevents publishing different content, and switching the selected account while approval is pending never redirects a role grant;
 - two matching calls join one live task, and the second response carries the joined marker;
-- a crash after the backend accepts a submission recovers the same approval request;
+- a crash after the backend accepts a submission recovers the same approval request by submitting again under the same key before the submission's last-acceptance time, and reaching that time without a stored handle completes the task as `failed`;
 - cancellation and the execution claim have one winner, and a cancelled or expired task cannot later execute;
-- a claim without a start record completes `approved-not-executed`, distinguishable from a start record without a result (`outcome-unknown`);
+- a claim that still has no start record at the execution deadline completes `approved-not-executed` (before that deadline the claim holder may still start), distinguishable from a start record with no known result at the deadline (`outcome-unknown`);
 - a claimed task carries no denial envelope, and `failed` occurs only before the claim;
 - an unknown task and another caller's task get the same `-32602`;
 - result retrieval does not expose backend artifacts;
