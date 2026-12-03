@@ -161,7 +161,7 @@ Task creation is server-directed (SEP-2663). For each `tools/call`, the server:
 
 1. **Validate.** Authenticates the caller. For an approval-capable tool, checks the `arguments` for duplicate member names and captures the call binding (see Call Binding).
 2. **Match.** Looks for a non-terminal approval task that matches the call (see Comparisons in Call Binding), and MUST find any such task that exists. If one matches, the server MUST NOT evaluate or execute the call as a new one, and MUST answer it:
-   - if the request declared the Tasks extension, with a `CreateTaskResult` that reflects the task's state when it matched;
+   - if the request declared the Tasks extension, with a `CreateTaskResult` whose snapshot of the task is taken at response commitment (see Cancelling a call before its response);
    - otherwise, with the `-32021` error described below.
 
    A call that matches and declared the Tasks extension _joins_ the task, and the joining call's `CreateTaskResult` MUST carry a `statusMessage` that says so (for example, "This call matched an existing transfer request. No second transfer was scheduled.") and `io.modelcontextprotocol/tool-approval-joined: true` in its `_meta`. The marker belongs to that response only.
@@ -178,7 +178,7 @@ Task creation is server-directed (SEP-2663). For each `tools/call`, the server:
 
 1. **Not requestable:** the server returns the normal denied `CallToolResult` (`isError: true`) with the envelope that Actionable Denials specifies.
 2. **Requestable, Tasks not declared:** the server MUST return a `-32021` (Missing Required Client Capability) error whose `data.requiredCapabilities` names `io.modelcontextprotocol/tasks` under `extensions`, in the form the Tasks extension specifies, and MUST NOT create a task or submit an approval request. The error carries no envelope and does not use `-31403`. A denial that the server does not resolve through out-of-band approval follows Actionable Denials alone and can carry `undisclosed`.
-3. **Requestable, Tasks declared:** the server creates the task in the atomic step, unless the client cannot provide required input (see Input capabilities in Task Input) or a creation limit applies (see Approval-request amplification in Security Implications). It returns a `CreateTaskResult` (`resultType: "task"`) built from one snapshot of the task: `input_required` when the backend needs input before it accepts the request, and otherwise `working`, in either case with the denial envelope and a human-readable `statusMessage` (see Untrusted model-facing text in Security Implications). The client reads outstanding `inputRequests` from `tasks/get` or `notifications/tasks`, as the Tasks extension specifies.
+3. **Requestable, Tasks declared:** the server creates the task in the atomic step, unless the client cannot provide required input (see Input capabilities in Task Input) or a creation limit applies (see Approval-request amplification in Security Implications). It returns a `CreateTaskResult` (`resultType: "task"`) built from one snapshot of the task, taken at response commitment: `input_required` when the backend needs input before it accepts the request, and otherwise `working`, with the denial envelope while the task is pending, and with a human-readable `statusMessage` (see Untrusted model-facing text in Security Implications). The client reads outstanding `inputRequests` from `tasks/get` or `notifications/tasks`, as the Tasks extension specifies.
 
 ### Lifecycle and Task Status
 
@@ -188,6 +188,7 @@ The table maps every outcome to a task status, a denial envelope (see Denial Env
 | ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------ | ----------------------- |
 | Pending: awaiting input, submission, a decision or a retry, or a check was transiently inconclusive                                   | `working`, or `input_required` while input is outstanding | `available`, `task` hint | none yet                |
 | Execution claimed, no result yet; the tool may have run                                                                               | `working`                                                 | none                     | none yet                |
+| Execution claimed, and the running tool awaits input                                                                                  | `input_required`                                          | none                     | none yet                |
 | Executed once                                                                                                                         | `completed`                                               | none                     | `approved-executed`     |
 | Invoked and failed; a side effect may have occurred, unless the body says a pinned condition refused it                               | `completed`, `isError`                                    | none                     | `execution-error`       |
 | Claimed, but never started by the execution deadline; no side effect                                                                  | `completed`, `isError`                                    | none                     | `approved-not-executed` |
@@ -238,7 +239,7 @@ The table maps every outcome to a task status, a denial envelope (see Denial Env
 
 The server includes the Actionable Denials envelope under `io.modelcontextprotocol/authorization`, with `reason: "insufficient_authorization"` while a task is pending.
 
-- **Meaning.** The envelope asserts that the operation has not been performed: a pending task with the envelope has not been claimed, and a `working` task without it has been claimed, so the tool may already have run.
+- **Meaning.** The envelope asserts that the operation has not been performed: a pending task with the envelope has not been claimed, and a `working` or `input_required` task without it has been claimed, so the tool may already have run.
 - **Placement.** While the task is pending, the server MUST repeat the envelope in the `_meta` of the `CreateTaskResult`, of every `tasks/get` result and of every `notifications/tasks` notification. On a terminal denial, it appears only in the `_meta` of the `CallToolResult` in the task's `result` field.
 - **Remediation and hints.** The lifecycle table gives the `remediation`. A `task` hint appears only while the task is pending; a terminal denial carries no hints.
 - **Removal at the claim.** The execution claim is where, in Actionable Denials' terms, the server begins carrying out the request. From the claim on, the server MUST NOT include the envelope in any `CreateTaskResult`, `tasks/get` result or `notifications/tasks` notification for the task, and SHOULD send a `notifications/tasks` notification to subscribers when it claims. The envelope MUST NOT appear on an `execution-error` or `outcome-unknown` result.
@@ -247,7 +248,7 @@ Out-of-band approval does not emit the optional `authorizationContextId` of Acti
 
 ### Task Input
 
-The server collects all approval input on the task, as outstanding `inputRequests` (SEP-2322) on an `input_required` task, never through a standalone `elicitation/create` (SEP-2260).
+The server collects all approval input on the task, as outstanding `inputRequests` (SEP-2322) on an `input_required` task, never through a standalone `elicitation/create` (SEP-2260). Approval input, the input the backend needs, uses only `elicitation/create` requests, in form or URL mode, so every answer carries an `action`; input that the running tool requests after the claim is not approval input (see Invocation in Completion).
 
 - **Answers.** The client answers with `inputResponses` via `tasks/update`. A client that cannot handle an outstanding input request MUST leave its key unanswered, and can answer the others; `decline` and `cancel` keep their meaning in MCP elicitation.
 - **Recording.** Before it acknowledges the `tasks/update`, the server MUST durably record each answer with its _input key_, the `inputRequests` key it answers. For input that the backend requests, the server keeps a durable mapping from each input key to the backend's outstanding request; the deployment decides how the backend identifies that request. Answers to keys that are not outstanding follow the Tasks extension. The task returns to `working` once no answer remains outstanding.
@@ -281,7 +282,7 @@ The `taskId` refers to a pending decision; it is never a grant. The server captu
 - **The originating authorization context**: the issuer-qualified subject of the requester principal, the authenticated client identifier within its registration authority, and the ordered chain of issuer-qualified delegation identities.
   - The server uses these three components, not the presented token, for task creation, matching and task access, and all three must match. A token refresh preserves the context when they stay equal; a new client registration is a different caller.
   - The context verifiably identifies the principal on whose behalf the call is made only when it can be authenticated as such: a workload acting for itself qualifies only when its registration establishes that it acts for no other user; a gateway acting for several users, only when it supplies a verifiable identity for the user it acts for; a caller-supplied label establishes nothing.
-  - Agents that share all three values share task access.
+  - Agents that share all three values own the same tasks; each request still needs current authorization for its action (see Task access control in Security Implications).
 
 **Eligibility.** A denial is requestable only when the call is eligible for approval, and the server MUST treat a denial of an ineligible call as not requestable, with `remediation: "undisclosed"`. A call is ineligible when:
 
@@ -409,13 +410,14 @@ When the approval request of a task awaiting approval is granted, the server MUS
   - Writes the start record, durably, before dispatch.
   - If it loses, the worker abandons the invocation. Writing the start record competes with completing the task as `approved-not-executed` at the execution deadline, and exactly one of them wins.
 
-Every other transition out of the pending state (denial, cancellation, expiry or failure) is the same kind of compare-and-set and competes with the claim, so exactly one of them or the claim wins. The claim is the irrevocable authorization-enforcement point; the task's status stays `working` until the final result is stored. A server SHOULD keep the interval between the checks and the claim short.
+Every other transition out of the pending state (denial, cancellation, expiry or failure) is the same kind of compare-and-set and competes with the claim, so exactly one of them or the claim wins. The claim is the irrevocable authorization-enforcement point; the task's status stays `working`, or `input_required` while the running tool awaits input, until the final result is stored. A server SHOULD keep the interval between the checks and the claim short.
 
 **Invocation.**
 
 - Once the claim succeeds, the server invokes the tool at most once and MUST carry through an invocation it has begun, even if the approval expires during it.
 - After the claim the server MUST NOT resolve a pinned object again: it MUST invoke the tool with the effective arguments, against the pinned identities and revisions, or have them enforced as conditions where the effect occurs.
 - If such a condition refuses the effect, the task completes `execution-error`, with a body that states that the tool was invoked, which condition failed (a pinned object could no longer be used, or its pinned revision no longer matched), and that the effect did not occur, for example: "The tool was invoked. The transfer was refused because the invoice revision changed. No transfer occurred."
+- The running tool MAY request input from the client through the task, as the Tasks extension allows: the task becomes `input_required`, without the envelope, and returns to `working` once answered. Such input follows Input capabilities in Task Input. Its answers go to the running invocation, a `decline` or `cancel` is the tool's to handle, and the execution deadline still applies, so the server sets that deadline with such input in mind.
 - Where the tool supports it, the server SHOULD also enforce the execution deadline as a condition where the effect occurs.
 - If the server cannot determine whether invocation or the side effect completed, it MUST NOT re-invoke.
 
@@ -441,7 +443,7 @@ An invocation that fails because a downstream credential could not be refreshed 
 **Cancelling a call before its response.**
 
 - A `tools/call` can be cancelled while its response is outstanding, by the transport signals that core MCP defines: `notifications/cancelled` on stdio, and on Streamable HTTP a disconnect that the server observes on the outstanding request, whoever caused it.
-- _Response commitment_ is the server's durable decision, made when the complete `CreateTaskResult` is ready and immediately before it hands that response to the transport, to send it to that `tools/call`. Creating or joining a task does not by itself commit a response. A crash after the atomic step creates or joins a task for the call, whether before commitment or between commitment and delivery, is a lost response (see Recovering the result in Limitations).
+- _Response commitment_ is the server's durable decision, made when the complete `CreateTaskResult` is ready and immediately before it hands that response to the transport, to send it to that `tools/call`. Creating or joining a task does not by itself commit a response. The server takes the response's snapshot of the task in the same atomic step as the commitment, and serializes that step with the execution claim, so the response carries the envelope exactly when the task is still pending at commitment; a joining call's response keeps the joined marker. A crash after the atomic step creates or joins a task for the call, whether before commitment or between commitment and delivery, is a lost response (see Recovering the result in Limitations).
 - The server MUST serialize its handling of such a cancellation with every atomic step of Handling a Tool Call on the call's match key and with every response commitment for the task. Then:
   - **if the cancellation wins before the atomic step creates or joins a task** for the call, the call neither creates nor joins a task, and the server submits nothing for it;
   - **if it arrives after that but before the call's commitment**, the server never commits that call, and its `CreateTaskResult` no longer counts as outstanding. If no other call's `CreateTaskResult` for the task has been committed or is still outstanding, the server attempts the cancel transition on the task, which no client holds;
@@ -734,7 +736,7 @@ A conformance scenario plus a `sep-NNNN.yaml` traceability file is required for 
 
 ## Security Implications
 
-- **Task access control.** Task IDs are unguessable single-task handles. Before giving any response that depends on whether a task exists, the server MUST authenticate the caller, check the request's Tasks capability, and authorize the caller against the task's originating authorization context. Then:
+- **Task access control.** Task IDs are unguessable single-task handles. Before giving any response that depends on whether a task exists, the server MUST authenticate the caller, check the request's Tasks capability, and authorize the caller against the task's originating authorization context. It MUST also check that the caller is currently authorized for the action it requests on the task: reading its status or result, answering its input, or cancelling it. The same check applies before a matching call's `CreateTaskResult` and before each `notifications/tasks`. A caller that owns the task but fails the check is denied as Actionable Denials specifies for that method, learns nothing from the task, and is sent no notification for it. Then:
   - on `tasks/get`, `tasks/update` and `tasks/cancel`, it MUST answer an unknown `taskId`, and any caller other than the originating one, with the same `-32602` (Invalid params) error;
   - on a `subscriptions/listen` that requests task status notifications, it MUST apply that check to each requested task ID before acknowledging it and before each `notifications/tasks` sent for it, and leave every ID that fails the check, and every unknown ID, out of the acknowledgement.
 - **Client-visible content.** The server MUST NOT include approver identity, or the approver's comments and reasons, in any field sent to the client, including nested results, errors, input requests, notifications and `_meta`; it can still give its own authorized explanation of the denial or remedy. It MUST NOT leak other approval contents through `statusMessage`.
