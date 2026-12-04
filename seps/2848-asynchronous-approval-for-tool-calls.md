@@ -106,7 +106,7 @@ Out-of-band approval defines no capability of its own. A client learns from a ca
 
 **Wire reference.** Out-of-band approval uses these `_meta` keys:
 
-- `io.modelcontextprotocol/tool-approval-disposition` (string). Present in the `CallToolResult` of every completed approval task (see [Lifecycle and Task Status](#lifecycle-and-task-status)). Exactly one of:
+- `io.modelcontextprotocol/tool-approval-disposition` (string). Present in the `CallToolResult` of every completed approval task (see [Lifecycle and Task Status](#lifecycle-and-task-status)), and in the result of a call refused at commitment after the claim (see Creation and join responses in Handling a Tool Call). Exactly one of:
   - `approved-executed`
   - `denied-not-executed`
   - `approved-not-executed`
@@ -202,7 +202,9 @@ If the allow decision is no longer valid, the server evaluates again.
 - **Snapshot and commitment.** The server MUST capture the task snapshot and commit its `CreateTaskResult` in one atomic step, ordered with every task status change and every transition out of pending, including the execution claim.
 - **What the response carries.** The response MUST carry `resultType: "task"` and the status at commitment (including `completed`, `failed` or `cancelled`). It carries the denial envelope exactly while pending and the joined marker only for a join.
 - **What it never carries.** The server MUST omit `result`, `error` and `inputRequests` from the `CreateTaskResult` in every state. To learn the outcome or answer outstanding input, the client reads `tasks/get` or a `notifications/tasks` snapshot. In particular, `completed` alone does not establish that the tool succeeded.
-- **Read permission at commitment.** Before committing a joining call's `CreateTaskResult`, the server verifies that the caller still has read permission. If permission has been lost, it returns the `undisclosed` tool result from the matching table (see [A matching task](#a-matching-task)), and that call's `CreateTaskResult` no longer counts as outstanding. If the server has handled the cancellation of another call that created or joined the task, and no `CreateTaskResult` for the task has been committed or is still outstanding, it attempts the cancel transition in the same serialized step (see Cancelling a call before its response in Cancellation).
+- **Read permission at commitment.** Before committing the `CreateTaskResult` of a creating or joining call, the server verifies that the caller still has read permission. If permission has been lost, the server commits no `CreateTaskResult` for that call, which no longer counts as outstanding, and answers by the task's state at that point:
+  - **Pending:** the `undisclosed` tool result from the matching table, with no task ID (see [A matching task](#a-matching-task)). If no `CreateTaskResult` for the task has been committed or is still outstanding, the server attempts the cancel transition in the same serialized step, so that the claim cannot win afterwards (see Cancelling a call before its response in Cancellation).
+  - **Claimed or terminal:** a `CallToolResult` with `isError: true`, no envelope, no task ID and the disposition `outcome-unknown`. Its body says that the tool may have run and that its outcome cannot be disclosed to this caller.
 
 ### Lifecycle and Task Status
 
@@ -266,7 +268,7 @@ Failures before the claim, each carrying the error that Failure gives:
 
 **What the body says.**
 
-- **Outcome in the body.** The outcome MUST also be stated in the `CallToolResult` body, not only in `_meta`. The `content` MUST state, for the invocation and for its effect separately, whether it occurred, did not occur, or is unknown. The server MUST state this in its own `content` block, before any content that the tool returned, and MUST NOT alter that content. It MAY also appear in `structuredContent` where the tool's `outputSchema` permits.
+- **Outcome in the body.** The outcome MUST also be stated in the `CallToolResult` body, not only in `_meta`. The `content` MUST state, for the invocation and for its effect separately, whether it occurred, did not occur, or is unknown. The server MUST state this in its own `content` block, before any content that the tool returned, and MUST NOT alter that content. It MAY also appear in `structuredContent` where the tool's `outputSchema` permits. Whether a server-generated error result can omit `structuredContent` when the tool declares an `outputSchema` awaits the core maintainers (see [Limitations and Open Questions](#limitations-and-open-questions)).
 - **No automatic repeat.** For `execution-error` and `outcome-unknown`, the `content` MUST also tell the model not to repeat the call automatically unless repeating it is independently known to be safe.
 - **Agreement.** The body, the disposition and the envelope MUST agree.
 - **Denial causes.** A terminal denial's body can also name its cause, such as declined input, an insufficient or already-used approval, or expiry, when that is useful and disclosable.
@@ -281,7 +283,7 @@ Failures before the claim, each carrying the error that Failure gives:
 **Failure.**
 
 - **Only before the claim.** A task MUST enter `failed` only before an execution claim. Any failure after the claim MUST be a `completed` `CallToolResult` with `approved-not-executed`, `execution-error` or `outcome-unknown`.
-- **Error codes.** The task's `error` carries `-32603` (Internal error) for an authoritative backend `failed` resolution, an internal error, a submission failure (including no handle at the last-acceptance time) or an infrastructure failure. When the request itself met a JSON-RPC error before the claim, the task carries that error, as the Tasks extension requires.
+- **Error codes.** The task's `error` carries `-32603` (Internal error) for an authoritative backend `failed` resolution, a permanent internal or infrastructure error, or a submission failure (including no handle at the last-acceptance time). When the request itself met a JSON-RPC error before the claim, the task carries that error, as the Tasks extension requires.
 
 **Transient failures.** An operational error prevents the server from obtaining or processing the evidence it needs.
 
@@ -299,19 +301,19 @@ The server includes the Actionable Denials envelope under `io.modelcontextprotoc
 
 ### Task Input
 
-The server collects all approval input on the task. Approval input is the input that the backend needs. The server requests it as outstanding `inputRequests` (SEP-2322) on an `input_required` task, never through a standalone `elicitation/create` (SEP-2260). Approval input uses only `elicitation/create` requests, in form or URL mode, so every answer carries an `action`. Input that the running tool requests after the claim is not approval input (see [Invocation in Completion](#invocation)).
+The server collects all approval input on the task. Approval input is the input that the backend needs. The server requests it as outstanding `inputRequests` (SEP-2322) on an `input_required` task, never as a multi round-trip `InputRequiredResult` on the `tools/call` (SEP-2322). Approval input uses only `elicitation/create` requests, in form or URL mode, so every answer carries an `action`. Input that the running tool requests after the claim is not approval input (see [Invocation in Completion](#invocation)).
 
 Answering input is not granting approval. This interaction can collect input at a URL, but never the decision itself. In this it differs from Actionable Denials' remediation at a URL and from URL-mode elicitation, where the user completes the remedy at a URL that the client presents.
 
-- **Recording.** Before acknowledging `tasks/update`, the server MUST durably record each answer that it accepts, whatever its `action`, with its _input key_, the `inputRequests` key it answers. This applies both to approval input and to input requested by the running tool. Answers to keys that are not outstanding follow the Tasks extension. The task returns to `working` once no answer remains outstanding.
-- **Backend input keys.** For input that the backend requests, the server keeps a durable mapping from each input key to the backend's outstanding request. The deployment decides how the backend identifies that request. Each input key names one outstanding elicitation. The server MUST assign it durably and atomically when it first observes the backend request, and reuse it whenever any instance observes the same request again while the key is unanswered. Once an answer to the key has been delivered, asking again, even for the same backend request, uses a new key, as the Tasks extension requires.
+- **Recording.** Before acknowledging `tasks/update`, the server MUST durably record each answer that it accepts, whatever its `action`, with its _input key_, the `inputRequests` key it answers. This applies both to approval input and to input requested by the running tool. Answers to keys that are not outstanding follow the Tasks extension. The task returns to `working` once no input request remains outstanding.
+- **Backend input keys.** For input that the backend requests, the server keeps a durable mapping from each input key to the backend's outstanding request. The deployment decides how the backend identifies that request. Each input key names one outstanding elicitation. The server MUST assign it durably and atomically when it first observes the backend request, and reuse it whenever any instance observes the same request again while the key is unanswered. Once the client has answered the key, asking again, even for the same backend request, uses a new key, as the Tasks extension requires.
 - **Before submission.** The server MUST NOT submit the approval request until the input that the backend requires before it accepts the request is complete. Answers given through `inputResponses` become part of the recorded submission body. Input entered on a form that the backend hosts stays with the backend, which reports its completion. For a `url`-mode input request, the server MUST confirm with the backend that the input is complete. Until then, the server records no submission and does not submit. While a URL-mode interaction that the user answered with `accept` is incomplete, the server can request the input again under a new key.
 - **During the workflow.** When the backend requests more input, the task becomes `input_required` again. The server delivers each `accept` answer to the backend, correlated to the outstanding request and identified as requester input. On recovery, while the task is pending, the server redelivers through the same mapping each recorded `accept` answer to input that the backend requested after submission. It skips any such answer that the backend's status shows as accepted.
 - **Declined input.** If the client answers required input with `decline` or `cancel`, the server completes the pending task as a terminal denial and applies Cleanup (see [Submission and Recovery](#submission-and-recovery)). Recording such an answer and completing the task MUST be one durable atomic operation, which succeeds only while the task is pending and the input key is outstanding, and which competes with the execution claim. The server acknowledges the `tasks/update` only after that operation. It never delivers a `decline` or `cancel` to the backend.
 
 **Input capabilities.**
 
-- **Creating call.** The call that created the task decides which input the server may request. The server records that call's capabilities with the call binding. The server MUST NOT request input of a kind that the creating call did not declare (SEP-2322). For example, it MUST NOT include an `elicitation/create` request unless that call declared the `elicitation` capability for that mode (`elicitation.form` or `elicitation.url`).
+- **Creating call.** The call that created the task decides which input the server may request. The server records that call's capabilities with the call binding. The server MUST NOT request input of a kind that the creating call did not declare (SEP-2322). For example, it MUST NOT include an `elicitation/create` request unless that call declared that mode of the `elicitation` capability (form mode or URL mode).
 - **Polls and subscriptions.** The capabilities declared on a `tasks/get`, or on a `subscriptions/listen` that requests task status notifications, decide only whether the caller can poll or subscribe. A successful poll, or a notification sent on a subscription, reports every outstanding input request, whatever that poll or subscription declares.
 - **Awaiting confirmation.** Both behaviors above await the core and Tasks maintainers:
   - Whether new in-task input may follow the creating call's capabilities, a departure from the core rule that a server does not infer capabilities from prior requests.
@@ -354,7 +356,7 @@ A denial is requestable only when the call is eligible for approval. The server 
 
 Later input means input requested after the claim. Input that the backend requests for the approval itself does not count. A prompt that runs only on some branch counts as later input. For example, a publish tool that asks for replacement text if its pinned draft becomes unavailable requests later input. A tool with an interactive mode can still qualify when the bound call disables that mode.
 
-An _approval-capable_ tool is one for which the server is configured to resolve a denied call through out-of-band approval. If a tool's configuration changes, the server still serves its existing tasks and applies Completion's checks before any claim. While a non-terminal approval task exists for a tool, calls to that tool still go through matching and the atomic step, even if the tool is no longer approval-capable. Disabling approval stops only the creation of new tasks.
+An _approval-capable_ tool is one for which the server is configured to resolve a denied call through out-of-band approval. If a tool's configuration changes, the server still serves its existing tasks and applies Completion's checks before any claim. While a non-terminal approval task exists for a tool, the server treats the tool as approval-capable for every rule except creating new tasks, even if approval has been disabled for it.
 
 #### Comparisons
 
@@ -369,8 +371,9 @@ A grant can authorize more than the bound invocation: a grant with a 100 USD cei
 
 - **Content.** The approval request MUST show the tool, its effective arguments, and the identity of each pinned object, with its revision where one is pinned.
 - **Rendering.** The deployment MUST ensure that every renderer distinguishes the effective arguments, pinned object identities and revisions, and requester input from its own text, marks requester-influenced values as unverified, and escapes control, bidirectional, and invisible characters for display. This includes input entered directly on a backend form.
-- **Redaction.** The bound values used for execution remain exact. The server MAY redact secrets from the binding for display if the approver can still tell what will run.
-- **Earlier unknown outcome.** If the server already retains a disclosable `outcome-unknown` result for an identical call in the same originating authorization context, the approval request SHOULD say so.
+- **Requester input.** Every decider, human or automated, receives requester input as unverified data, never as instructions.
+- **Redaction.** The bound values used for execution remain exact. The server MAY redact a secret from the binding for display only if the secret does not determine the effect, so that the approver can still tell what will run.
+- **Earlier run.** If the server already retains a disclosable result for an identical call in the same originating authorization context whose tool ran or may have run (`approved-executed`, `execution-error` or `outcome-unknown`), the approval request SHOULD say so.
 - **Backend details.** The server MUST NOT surface the backend's binding material or API endpoints to the client. A user-facing form page MAY reach the user through a `url`-mode `elicitation/create` input request, under [MCP's rules for URL elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation#safe-url-handling).
 
 ### Submission and Recovery
@@ -390,6 +393,7 @@ Out-of-band approval relies on a small set of guarantees from the approval backe
 **At decision**
 
 - **An out-of-band decision.** The backend resolves the request as granted, denied, expired, cancelled or failed, and bounds the approval by an expiry.
+- **Independent decider.** The backend accepts no decision from the client that made the call or from any actor in its delegation chain.
 - **What a grant returns.** On a grant, the backend returns approval material for re-evaluation, the submission key the request was created under, and an approval identifier that is unique within the backend and stable across status reads and handles, so that one grant authorizes at most one claim. When a request can change after submission, the grant also returns the request's content as granted.
 
 **For status and input**
@@ -397,7 +401,7 @@ Out-of-band approval relies on a small set of guarantees from the approval backe
 - **Authoritative status.** The backend answers a status query for a handle with the request's state, any approval material, the request's content as granted when the request can change after submission, and the reports below.
 - **Reports.** Where it has them, the backend reports requests for more input, retry-after hints and changes to its deadline.
 - **Answers applied once.** When it requests input, the backend accepts answers correlated to the outstanding request, applies at most one answer to each input request it makes however often it is delivered, and reports acceptance in its status.
-- **Form completion.** When it supplies a form page, the backend reports whether the requester has completed it.
+- **Form completion.** When it supplies a form page, the backend authenticates whoever completes it as the requester, and reports whether the requester has completed it.
 
 **Optional cancellation routes**
 
@@ -476,7 +480,7 @@ When the server re-evaluates the bound call before a grant, for example because 
 When the approval request of a pending task is granted, the server MUST re-evaluate authorization against the call binding and current policy, with the approval as one input. An approval is never a standing grant. The re-evaluation has one of four outcomes:
 
 - **allow**: The server proceeds to the checks below.
-- **retry** (a backing grant is not yet provisioned, or a transient hold applies): The task stays `working`. The server re-evaluates, spacing retries as Transient failures in Lifecycle and Task Status describes, and MUST stop once the approval expires. The server MUST NOT complete the task as a denial solely because re-evaluation returned `retry`. If no re-evaluation has succeeded by the pending deadline, the server MUST complete the task as Pending deadline in Deadlines and Retention specifies.
+- **retry** (a backing grant is not yet provisioned, or a transient hold applies): The task stays `working`. The server re-evaluates, spacing retries as Transient failures in Lifecycle and Task Status describes, and MUST stop once the approval expires. The server MUST NOT complete the task as a denial solely because re-evaluation returned `retry`. The pending deadline still applies (see Pending deadline in Deadlines and Retention).
 - **request** (this approval does not suffice): The task completes as a terminal denial, because a task carries only one approval request.
 - **deny**, or **none** (a denial that offers no further action): The task completes as a terminal denial.
 
@@ -501,12 +505,12 @@ The server MUST execute the approved tool at most once per task. Execution MUST 
 - **Execution claim.**
   - **Worker.** A _worker_, a server process acting on the task, performs the claim once the checks above pass. The claim records a _claim token_ that identifies that worker.
   - **Requires.** The claim requires that:
-    - The task is not claimed, cancelled or terminal.
+    - The task is not claimed or terminal.
     - The approval has not expired.
     - The pending deadline has not passed.
     - The allow decision has not expired, is no older than the server's maximum decision age, a finite server-configured bound, and relied on no input that is known to have changed.
     - No claim of any task has consumed the approval's identifier.
-  - **Writes.** The worker writes the claim and its claim token, the task's execution deadline, and the consumption of the approval's identifier, and withdraws every outstanding approval-input key, in the same atomic step and visible to every task.
+  - **Writes.** The worker writes the claim and its claim token, the task's execution deadline, and the consumption of the approval's identifier, recorded with the backend that issued it so that identifiers from different backends never collide, and withdraws every outstanding approval-input key, in the same atomic step and visible to every task.
   - **Conflicts.** The claim loses to a cancellation or expiry that precedes it (see [Cancellation](#cancellation)). If a claim of another task has consumed the approval's identifier, the task completes as a terminal denial.
   - **Invalid decision.** With an allow decision that no longer meets these conditions, the server re-evaluates before it claims.
 - **Start record.**
@@ -514,6 +518,7 @@ The server MUST execute the approved tool at most once per task. Execution MUST 
   - **Requires.** The write requires that the task is not terminal, its execution deadline has not passed, and no start record exists.
   - **Writes.** The worker writes the _start record_ durably, before dispatch. Because it precedes dispatch, a start record found after a crash means that the tool may have run, not that it did. That is why `outcome-unknown` exists.
   - **Conflicts.** Writing the start record competes with completing the task as `approved-not-executed` at the execution deadline, and exactly one of them wins. If the write loses, the worker abandons the invocation.
+  - **Dispatch.** A worker that has written the start record but has not dispatched by the execution deadline MUST NOT dispatch.
 
 Every other transition out of the pending state (denial, cancellation, expiry or failure) is the same kind of compare-and-set and competes with the claim, so exactly one of them or the claim wins.
 
@@ -535,7 +540,7 @@ The claim is the irrevocable authorization-enforcement point. The task's status 
   - Whether each other effect of the invocation occurred or is unknown, by the server's evidence.
 - **No-effect statements.** That `execution-error` body says that the invocation had no effect only when the server can establish it, for example: "The tool was invoked. The transfer was refused because the invoice revision changed. No transfer occurred."
 - **Tool input.** The running tool MAY request input under Input capabilities in Task Input. That input MUST NOT determine the effect beyond the call binding; it can let the user confirm or abandon the bound invocation (see [Eligibility in Call Binding](#eligibility)), never choose a different object, revision or destination. The task becomes `input_required` without the denial envelope.
-- **Answers to tool input.** The server MUST accept an answer to the running tool's input only while its key is outstanding, the task is non-terminal and the execution deadline has not passed. It MUST test those conditions and record the answer atomically. Answers go only to the invocation that requested them, including `decline` and `cancel`. Once all keys are answered, the live task returns to `working`. Re-running a handler with recorded answers counts as a new invocation.
+- **Answers to tool input.** The server MUST accept an answer to the running tool's input only while its key is outstanding, the task is non-terminal and the execution deadline has not passed. It MUST test those conditions and record the answer atomically. Answers go only to the invocation that requested them, including `decline` and `cancel`. Once all keys are answered, the live task returns to `working`. Re-running a handler with recorded answers counts as a new invocation. After the start record, the server therefore never re-runs a handler to deliver answers, and a tool that receives input only by being re-run cannot request input after the claim.
 - **Abandoned invocation.** If the user abandons the bound invocation in answer to input from the running tool, the task completes with the tool's result, under the disposition that its `isError` gives. Because the task was already claimed, it completes neither `cancelled` nor `approved-not-executed`. The server's block states that the tool was invoked and, by its evidence, whether each effect occurred, did not occur, or is unknown, for example: "The tool was invoked. Nothing was published."
 - **Deadline condition.** Where the tool supports it, the server SHOULD also enforce the execution deadline as a condition where the effect occurs.
 
@@ -586,9 +591,9 @@ With no start record at the deadline, the same result shape carries `approved-no
 
 **Cancelling a call before its response.**
 
-- **Signals.** A `tools/call` can be cancelled while its response is outstanding, by the transport signals that core MCP defines ([Streamable HTTP cancellation](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#cancellation), [cancellation](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/cancellation)):
+- **Signals.** A `tools/call` can be cancelled while its response is outstanding, by these signals ([Streamable HTTP cancellation](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#cancellation), [cancellation](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/cancellation)):
   - On stdio, `notifications/cancelled`.
-  - On Streamable HTTP, a client disconnect from the outstanding request, including the close of its SSE response stream, whoever caused it.
+  - On Streamable HTTP, the close of its SSE response stream, as core defines, and, as an extension of core, any other client disconnect from the outstanding request, whoever caused it.
 - **Effect on the task.** Core cancels that request. This specification decides whether the cancellation also cancels a task that no client holds. The server MUST serialize its handling of such a cancellation with every atomic step of Handling a Tool Call on the call's match key and with every response commitment for the task. The outcome depends on where the cancellation falls in that order:
   - **If the cancellation wins before the atomic step creates or joins a task** for the call, the call neither creates nor joins a task, and the server submits nothing for it.
   - **If it arrives after that but before the call's commitment**, the server never commits that call, and its `CreateTaskResult` no longer counts as outstanding. If no other call's `CreateTaskResult` for the task has been committed or is still outstanding, the server attempts the cancel transition on the task, which no client holds.
@@ -637,9 +642,9 @@ A client sees the server's progress through three signals:
   - A `failed` task carries an `error` instead, and places no restriction on calling again.
   - A `cancelled` task carries neither a tool result nor a disposition.
 - **Approved means authorized.** A disposition that begins with `approved-` means that a backend grant and a fresh policy allow authorized execution (see [Completion](#completion-re-evaluate-then-execute)). The backend may have granted without a person.
-- **No automatic repeats.** An approval-aware client MUST NOT repeat a call automatically except as the last column of the table below allows. For an approval-aware client, that column is normative.
+- **No automatic repeats.** Once an approval-aware client has identified a call's task as an approval task, for example from the denial envelope's `task` hint, the joined marker or a disposition, it MUST NOT repeat the call automatically after the task ends, except as the last column of the table below allows. For an approval-aware client, that column is normative. For any other task, it follows ordinary Tasks handling.
+- **Disposition, not text.** An approval-aware client decides whether to repeat from the status and the disposition, never from the text of the result, which can echo untrusted data.
 - **Unrecognized dispositions.** An approval-aware client MUST treat an operation whose disposition it does not recognize as possibly executed.
-- **Approval-task rows.** The client applies the `failed` and `cancelled` approval-task rows only if it has identified the task as an approval task, for example from the denial envelope's `task` hint or the joined marker. Otherwise it follows ordinary Tasks handling.
 
 | Disposition or status     | What happened                                                                                     | Automatic repeat by an approval-aware client                     |
 | ------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -677,7 +682,7 @@ A client sees the server's progress through three signals:
 - **Input before the claim.** Before the claim, input requests come from the approval. Answering required approval input with `decline` or `cancel` ends the pending task as a terminal denial (see Declined input in Task Input).
 - **Input after the claim.** After the claim, only the running tool asks, to confirm or abandon the bound action. Abandonment completes the task with the tool's result, whose body reports which effects occurred (see [Invocation in Completion](#invocation)).
 - **Answering input.** The client answers with `inputResponses` via `tasks/update`.
-- **Unsupported input requests.** A client that cannot handle an outstanding input request MUST leave its key unanswered, and can answer the others. `decline` and `cancel` keep their meaning in MCP elicitation.
+- **Unsupported input requests.** A client that cannot handle an outstanding input request MUST leave its key unanswered, and can answer the others. A client whose user only dismissed an approval-input prompt leaves its key unanswered, because `decline` and `cancel` end the pending task (see Input before the claim).
 - **Unanswered keys.** An unanswered key stays outstanding while the task still requires it. Before the claim, a task still waiting at its pending deadline expires. After the claim, the execution deadline governs.
 
 **Cancellation and access errors.**
@@ -699,6 +704,7 @@ Out-of-band approval changes these core and Tasks behaviors; each rule is stated
 | A client may discard a task once it sends `tasks/cancel`                                                                | An approval-aware client should observe the terminal status first (see Client Requirements)                                                                                                                                                                                  |
 | A `CreateTaskResult` seeds a task the request created                                                                   | A matching call receives an existing task's `CreateTaskResult` (see Handling a Tool Call)                                                                                                                                                                                    |
 | Only `tasks/cancel` cancels a task                                                                                      | Cancelling a call before its response can cancel a task that no client holds (see Cancellation)                                                                                                                                                                              |
+| On Streamable HTTP, closing the SSE response stream cancels a request (core)                                            | Any other client disconnect from an outstanding `tools/call`, whoever caused it, also cancels it (see Cancellation)                                                                                                                                                          |
 | No capabilities inferred from prior requests (core); no undeclared kind of input request (SEP-2322)                     | Proposed departure: the call that created the task decides which new in-task input the server may issue later (see Input capabilities in Task Input)                                                                                                                         |
 | The same SEP-2322 rule, for a `tasks/get` result or a `notifications/tasks` notification                                | Open interpretation: returning input that is already outstanding does not count as issuing it again, so every successful poll and notification reports it, whatever the poll, or the subscription carrying the notification, declares (see Input capabilities in Task Input) |
 
@@ -779,7 +785,7 @@ While the approval is pending, `tasks/get` returns this task with the denial env
 
 If the approval backend denies this transfer, the task completes with `isError: true`, `remediation: "unavailable"` and the disposition `denied-not-executed`. The result's body states that the tool did not run and that nothing took effect.
 
-When the backend needs form input first and the call declared `elicitation.form`, the task starts `input_required`. The client reads the input request with `tasks/get` and answers it with `tasks/update` (see [Task Input](#task-input)).
+When the backend needs form input first and the call declared form mode, the task starts `input_required`. The client reads the input request with `tasks/get` and answers it with `tasks/update` (see [Task Input](#task-input)).
 
 ## Example Binding: AuthZEN ARAP (Non-Normative)
 
@@ -860,6 +866,7 @@ sequenceDiagram
 - **Cost of the concurrency rules.** Every call to an approval-capable tool is serialized on its match key, each `CreateTaskResult` needs a durable commitment, and any disconnect, whoever caused it, cancels a call before its response. A cheaper equivalent, such as a conditional read against a unique index of pending match keys, or a narrower trigger, such as `notifications/cancelled` only, may be enough.
 - **Input a client cannot answer.** A client leaves such a key unanswered, and the task waits until its pending deadline. Whether the client should tell the user and offer `tasks/cancel` is open.
 - **Deployment requirements.** Several requirements bind the server's internals and the backend: shared state, timers, clock accounting, renderer escaping and duplicate-member detection. No MCP party can observe them, and they could move to a separate deployment profile.
+- **Structured output for server-generated results.** Core requires structured results that conform to a tool's `outputSchema` and says nothing about results with `isError: true`. Whether a server-generated error result, such as a denial, can omit `structuredContent` is a question for the core maintainers.
 - **Placement.** The outcome values `execution-error` and `outcome-unknown` could move into the main Actionable Denials page or the Tasks extension.
 - **Scope of Actionable Denials.** Whether Actionable Denials takes on this interaction is for its authors and the owning group to decide: any server adopting its `task` hint would commit to the binding, recovery, and at-most-once-per-task guarantees here.
 
@@ -888,12 +895,14 @@ A conformance scenario plus a `sep-NNNN.yaml` traceability file is required for 
 - The execution deadline does not move while the running tool waits for input, and an answer after it does not reach the invocation.
 - An unknown task and another caller's task get the same `-32602`, and the originating caller without current permission for the requested action gets `-31403` with `undisclosed`.
 - Result retrieval does not expose backend artifacts.
-- Approval input is requested only as `elicitation/create` entries in the task's `inputRequests`, never as a standalone request.
+- Approval input is requested only as `elicitation/create` entries in the task's `inputRequests`, never as a multi round-trip `InputRequiredResult` on the `tools/call`.
 - An approval-aware client does not repeat a call automatically after `approved-not-executed` or an unrecognized disposition, nor after `execution-error` or `outcome-unknown` unless repeating it is independently known to be safe, while a fresh user instruction with the same arguments starts a new call that the server evaluates afresh.
 - A crash just before dispatch and one just after it, with the start record written, both complete `outcome-unknown` at the execution deadline, and recovery never invokes the tool again.
 - Concurrent identical calls join one task, and two instances that observe the same outstanding backend input request present it under one input key, so one answer reaches the backend once.
 - Revoking a caller's permission to read a task makes its next `tasks/get` fail with `-31403`, and revoking the caller's authorization before the claim ends the task as a terminal denial.
 - A client disconnect before the creating response is committed, racing the execution claim, either cancels the unheld task or loses to the claim, never both.
+- A worker that wrote the start record but did not dispatch by the execution deadline never dispatches, and the task completes `outcome-unknown`.
+- A creator whose read permission is revoked before its response is committed gets the `undisclosed` result with no task ID while the task is pending, and the unheld task is cancelled; after the claim it gets an `outcome-unknown` result with no task ID.
 
 Deployment scenarios, observed at the approval backend or its adapter rather than over MCP:
 
@@ -902,16 +911,16 @@ Deployment scenarios, observed at the approval backend or its adapter rather tha
 
 ## Security Implications
 
-- **Task access control.** Task IDs are unguessable single-task handles. Before giving any response that depends on whether a task exists, the server MUST authenticate the caller, check the request's Tasks capability, and authorize the caller against the task's originating authorization context. It MUST also check current permission for the requested action using the request's credential.
+- **Task access control.** Task IDs are unguessable single-task handles. Before giving any response that depends on whether a task exists, the server MUST authenticate the caller, check the request's Tasks capability, and authorize the caller against the task's originating authorization context. It MUST also check current permission for the requested action using the request's credential. For a matching `tools/call`, the matching table in Handling a Tool Call sets the order of these checks.
   - **Reused decisions.** For repeated `tasks/get` requests, the server MAY reuse an earlier authorization decision only when the deployment can establish that it remains valid for the same credential, task and action. The maximum decision age that bounds the execution claim does not establish that read permission survived a revocation.
   - **Errors on task methods.** On `tasks/get`, `tasks/update` and `tasks/cancel`, an unknown or foreign task ID MUST receive the same `-32602` (Invalid params) error. For an owner who lacks permission for the method's action (reading the task on `tasks/get`, answering its input on `tasks/update`, cancelling it on `tasks/cancel`), the server MUST return `-31403` with an Actionable Denials envelope in `error.data._meta` carrying `reason: "insufficient_authorization"` and `remediation: "undisclosed"`. The error discloses no task contents and leaves the task unchanged.
   - **Subscriptions.** For `subscriptions/listen`, the server MUST use the subscription request's credential to check ownership and current read permission for each requested ID before acknowledging it and before sending each `notifications/tasks`. It MUST omit unknown or unauthorized IDs from the acknowledgement and suppress notifications for them.
-- **Client-visible content.** The server MUST NOT include approver identity, or the approver's comments and reasons, in any field sent to the client, including nested results, errors, input requests, notifications and `_meta`. It can still give its own authorized explanation of the denial or remedy. It MUST NOT leak other approval contents through `statusMessage`.
+- **Client-visible content.** The server MUST NOT include approver identity, or the approver's comments and reasons, in any field sent to the client, including nested results, errors, input requests, notifications and `_meta`. It can still give its own authorized explanation of the denial or remedy. It MUST NOT leak other approval contents, such as ticket numbers or queue names, through `statusMessage`, `error` or any other field.
 - **Confused deputy.** [Call Binding](#call-binding) defines what the grant authorizes, and [Invocation](#invocation) enforces those limits when the tool runs.
 - **Callback authenticity.** A backend callback MUST be authenticated, and it MUST NOT change task state by itself: it only prompts the server to read the backend's authoritative status.
 - **Untrusted model-facing text.** `statusMessage` and every other string the server writes for the model, including its own `content` block in a terminal result, MUST NOT carry unsanitized text from untrusted sources. Client Requirements says how a client presents task status to a model.
 - **Approval-request amplification.**
-  - **Creation limits.** Deployments MUST rate-limit approval-task creation per caller and SHOULD bound outstanding pending tasks, returning, in place of a task, a denied `CallToolResult` with `remediation: "undisclosed"` when a limit is reached (see A new call in Handling a Tool Call).
+  - **Creation limits.** Deployments MUST rate-limit approval-task creation per caller and per requester principal, and SHOULD bound outstanding pending tasks, returning, in place of a task, a denied `CallToolResult` with `remediation: "undisclosed"` when a limit is reached (see A new call in Handling a Tool Call).
   - **Submission pacing.** They MUST also pace per caller every submission attempt that can create an approval request: any attempt under a submission key for which the server has stored no handle, including a recovery attempt. A task whose attempt waits for pacing stays pending, subject to its deadlines. The server records a submission, and chooses its last-acceptance time, only when pacing permits its first attempt.
 - **Out-of-band resolution.** The backend is responsible for authenticating whoever decides, checking their eligibility, and enforcing separation of duties.
 - **Durable sensitive state.** The submission body, requester context, tool arguments, any stored approval material, and any stored grant from which downstream credentials are derived may hold credentials, payment details and PII.
@@ -925,7 +934,6 @@ Deployment scenarios, observed at the approval backend or its adapter rather tha
 - [SEP-2133: Extensions](./2133-extensions.md)
 - [SEP-2575: Stateless MCP](./2575-stateless-mcp.md)
 - [SEP-2567: Sessionless MCP](./2567-sessionless-mcp.md)
-- [SEP-2260: Associate server requests with client requests](./2260-Require-Server-requests-to-be-associated-with-Client-requests.md)
 - [SEP-2643: Structured Authorization Denials](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2643), continued as [Actionable Denials](https://github.com/modelcontextprotocol/ext-auth/pull/43) (`io.modelcontextprotocol/actionable-denials`), the extension this SEP adds out-of-band approval to
 - [OpenID AuthZEN Access Request and Approval Profile](https://openid.github.io/authzen/authzen-access-request-approval-profile-1_0.html) (the example backend binding)
 - [OpenID AuthZEN Authorization API 1.0](https://openid.github.io/authzen/)
