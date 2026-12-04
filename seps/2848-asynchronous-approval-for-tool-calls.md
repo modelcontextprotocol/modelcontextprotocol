@@ -106,7 +106,7 @@ Out-of-band approval defines no capability of its own. A client learns from a ca
 
 **Wire reference.** Out-of-band approval uses these `_meta` keys:
 
-- `io.modelcontextprotocol/tool-approval-disposition` (string). Present in the `CallToolResult` of every completed approval task (see [Lifecycle and Task Status](#lifecycle-and-task-status)), and in the result of a call refused at commitment after the claim (see Creation and join responses in Handling a Tool Call). Exactly one of:
+- `io.modelcontextprotocol/tool-approval-disposition` (string). Present in the `CallToolResult` of every completed approval task (see [Lifecycle and Task Status](#lifecycle-and-task-status)), and in the direct result of a call that lost read permission before commitment, where it means that the outcome is unknown to that caller (see Creation and join responses in Handling a Tool Call). Exactly one of:
   - `approved-executed`
   - `denied-not-executed`
   - `approved-not-executed`
@@ -202,9 +202,8 @@ If the allow decision is no longer valid, the server evaluates again.
 - **Snapshot and commitment.** The server MUST capture the task snapshot and commit its `CreateTaskResult` in one atomic step, ordered with every task status change and every transition out of pending, including the execution claim.
 - **What the response carries.** The response MUST carry `resultType: "task"` and the status at commitment (including `completed`, `failed` or `cancelled`). It carries the denial envelope exactly while pending and the joined marker only for a join.
 - **What it never carries.** The server MUST omit `result`, `error` and `inputRequests` from the `CreateTaskResult` in every state. To learn the outcome or answer outstanding input, the client reads `tasks/get` or a `notifications/tasks` snapshot. In particular, `completed` alone does not establish that the tool succeeded.
-- **Read permission at commitment.** Before committing the `CreateTaskResult` of a creating or joining call, the server verifies that the caller still has read permission. If permission has been lost, the server commits no `CreateTaskResult` for that call, which no longer counts as outstanding, and answers by the task's state at that point:
-  - **Pending:** the `undisclosed` tool result from the matching table, with no task ID (see [A matching task](#a-matching-task)). If no `CreateTaskResult` for the task has been committed or is still outstanding, the server attempts the cancel transition in the same serialized step, so that the claim cannot win afterwards (see Cancelling a call before its response in Cancellation).
-  - **Claimed or terminal:** a `CallToolResult` with `isError: true`, no envelope, no task ID and the disposition `outcome-unknown`. Its body says that the tool may have run and that its outcome cannot be disclosed to this caller.
+- **Read permission at commitment.** Before committing the `CreateTaskResult` of a creating or joining call, the server verifies that the caller still has read permission. If permission has been lost, the server commits no `CreateTaskResult` for that call, which no longer counts as outstanding. In the same atomic step, if the task is still pending and no `CreateTaskResult` for it has been committed or is still outstanding, the server attempts the cancel transition (see Cancelling a call before its response in Cancellation). A task that another client holds continues under its existing rules.
+- **Answer after lost permission.** Whatever the task's state, that caller receives one response: a `CallToolResult` with `isError: true`, no task ID, no envelope and the disposition `outcome-unknown`, meaning that the outcome is unknown to this caller. It does not change the task's stored disposition. Its body says: "The outcome is unavailable. The operation may have run or may still run. Do not repeat it automatically unless repeating it is independently known to be safe."
 
 ### Lifecycle and Task Status
 
@@ -344,6 +343,7 @@ The `taskId` refers to a pending decision; it is never a grant. The server captu
   - A token refresh preserves the context when the three components stay equal. A new client registration is a different caller.
   - Agents that share all three values own the same tasks. Each request still needs current authorization for its action (see Task access control in Security Implications).
   - The context verifiably identifies the principal on whose behalf the call is made only when it can be authenticated as such. A workload acting for itself qualifies only when its registration establishes that it acts for no other user. A gateway acting for several users qualifies only when it supplies a verifiable identity for the user it acts for. A caller-supplied label establishes nothing.
+- **The delegated authority.** The limits that the creating call's credential delegated for this call, as validated from its issuer: the applicable scopes, `authorization_details` and resource restrictions. The binding holds these limits, never the credential. A refreshed credential or a joining call cannot enlarge them. An approval satisfies a policy condition within them and never supplies authority that the creating call did not delegate; broader delegation goes through Actionable Denials' credential remediation.
 
 #### Eligibility
 
@@ -353,6 +353,7 @@ A denial is requestable only when the call is eligible for approval. The server 
 - **Exact arguments.** The call's tool cannot receive each argument value exactly as the call gave it, apart from defaults that the server resolves and renders.
 - **Fixed effects.** For this bound call, the server cannot guarantee that all possible effects are fixed before approval and that later input can only confirm or abandon the bound action.
 - **Verified principal.** The call's originating authorization context does not verifiably identify the principal on whose behalf the call is made.
+- **Delegated authority.** The bound action exceeds the delegated authority in the call binding.
 
 Later input means input requested after the claim. Input that the backend requests for the approval itself does not count. A prompt that runs only on some branch counts as later input. For example, a publish tool that asks for replacement text if its pinned draft becomes unavailable requests later input. A tool with an interactive mode can still qualify when the bound call disables that mode.
 
@@ -369,7 +370,7 @@ A grant can authorize more than the bound invocation: a grant with a 100 USD cei
 
 #### What the approver sees
 
-- **Content.** The approval request MUST show the tool, its effective arguments, and the identity of each pinned object, with its revision where one is pinned.
+- **Content.** The approval request MUST show the tool, its effective arguments, and the identity of each pinned object, with its revision where one is pinned. It MUST also identify the verified requester, the client and the delegation chain to the decider.
 - **Rendering.** The deployment MUST ensure that every renderer distinguishes the effective arguments, pinned object identities and revisions, and requester input from its own text, marks requester-influenced values as unverified, and escapes control, bidirectional, and invisible characters for display. This includes input entered directly on a backend form.
 - **Requester input.** Every decider, human or automated, receives requester input as unverified data, never as instructions.
 - **Redaction.** The bound values used for execution remain exact. The server MAY redact a secret from the binding for display only if the secret does not determine the effect, so that the approver can still tell what will run.
@@ -488,12 +489,12 @@ When the approval request of a pending task is granted, the server MUST re-evalu
 
 An approval does not substitute for caller authentication. Immediately before the claim, the server makes these checks:
 
-1. **Authorization inputs.** Every other authorization input MUST be re-read, not carried over: whether the caller is still a valid principal, the subject and resource state, risk and environmental attributes, the downstream credential, and policy. If the claim uses a grant that the backend can revoke, these checks MUST obtain current evidence that the grant is still valid, for example by reading the backend's status. A failure to obtain a status response follows the operational error rules below.
-2. **The call binding.** The server MUST validate the call binding. If the tool implementation, its schema or the authorization mapping changed in a way that could alter what the call does or how it is authorized, the server MUST evaluate against that change or fail closed.
+1. **Authorization inputs.** Every other authorization input MUST be re-read, not carried over: whether the caller is still a valid principal, the subject and resource state, risk and environmental attributes, the downstream credential, and policy. If the claim uses a grant that the backend can revoke, these checks MUST obtain current evidence that the grant is still valid, for example by reading the backend's status. A failure to obtain a status response follows the operational error rules below. The bound action MUST also fall within the delegated authority in the call binding.
+2. **The call binding.** The server MUST validate the call binding. It MUST also establish that the implementation it will invoke preserves the effect and the authorization semantics that the approver reviewed, for example by an immutable implementation revision or digest. A fresh policy `allow` does not establish this. If the server cannot establish it, the task completes as a terminal denial, and the changed action needs a new approval.
 3. **The approval.** These checks MUST establish, from the backend's trusted state or from integrity-protected approval material, that the grant passes the grant comparison in Comparisons, in Call Binding. They take the approval's identifier from the same source. The bound values need not all appear literally in the grant. A returned handle is not by itself such evidence.
 4. **Pinned objects.** For each pinned object, these checks MUST confirm that the object still resolves as bound and, where a revision is pinned, is at that revision.
 5. **Outcome.** The server MUST use the first applicable rule for the evidence it has when it commits the transition.
-   - **Failed security check.** If a security check fails definitively, the task completes as a terminal denial with `undisclosed`. A security check fails definitively when its evidence is conclusive and contradicts a required fact or lacks the required proof. Examples are a revoked grant, a grant for a different invocation, and a binding change that the server cannot evaluate (item 2). A response reporting that the status cannot currently be determined is a transient operational error.
+   - **Failed security check.** If a security check fails definitively, the task completes as a terminal denial with `undisclosed`. A security check fails definitively when its evidence is conclusive and contradicts a required fact or lacks the required proof. Examples are a revoked grant, a grant for a different invocation, an action outside the delegated authority, and an implementation whose continuity the server cannot establish (item 2). A response reporting that the status cannot currently be determined is a transient operational error.
    - **Other policy decision.** If current policy gives a decision other than `allow`, apply the re-evaluation rules above.
    - **Operational error.** If an operational error prevented completion of a check, a permanent error makes the task `failed` with `-32603`. A transient error keeps it pending under Transient failures. An authoritative `failed` resolution from the approval backend also makes a pending task `failed` with `-32603`.
    - **Allow.** With a current `allow` and every required check satisfied, proceed to Claim and start record.
@@ -526,7 +527,7 @@ The claim is the irrevocable authorization-enforcement point. The task's status 
 
 #### Downstream credentials
 
-- **Source.** The server obtains any downstream credential itself, from the originating authorization context.
+- **Source.** The server obtains any downstream credential itself, from the originating authorization context. It MUST NOT obtain a downstream credential that carries more than the delegated authority in the call binding. When the downstream resource differs from the MCP server, a trusted mapping of the delegated action, resource and limits decides this, not literal equality of audiences or scope strings.
 - **After the approval expires.** The server MUST NOT obtain or refresh a downstream credential after the approval expires. A credential obtained before the approval expires MAY be used to finish an invocation claimed before then. Any earlier credential or policy expiry still applies.
 - **Caches.** The server MUST bound any authorization-decision or downstream-response cache it keeps by the approval's expiry, except the task's retained terminal result.
 
@@ -534,6 +535,7 @@ The claim is the irrevocable authorization-enforcement point. The task's status 
 
 - **Carry through.** Once the claim succeeds, the server invokes the tool at most once and MUST carry through an invocation it has begun, even if the approval expires during it.
 - **Bound values.** After the claim the server MUST NOT resolve a pinned object again: it MUST invoke the tool with the effective arguments, against the pinned identities and revisions, or have them enforced as conditions where the effect occurs.
+- **Implementation continuity.** If the implementation changes after the claim and the server cannot establish that it preserves the reviewed effect and authorization semantics, the worker MUST NOT write the start record or dispatch, and the task completes `approved-not-executed` at the execution deadline.
 - **Refused effect.** If such a condition refuses an effect, the task completes `execution-error`. Its body states:
   - That the tool was invoked.
   - Which condition failed (a pinned object could no longer be used, or its pinned revision no longer matched) and which effect it refused.
@@ -546,7 +548,7 @@ The claim is the irrevocable authorization-enforcement point. The task's status 
 
 #### At the execution deadline
 
-The claim fixes the _execution deadline_, by which the invocation must begin and its outcome be known. The server MUST NOT extend it, including while the tool waits for input. At the deadline, the task completes as:
+The claim fixes the _execution deadline_, by which the invocation must begin and its outcome be known. At the claim, the server MUST set the execution deadline no later than the claim time plus a finite, server-configured maximum duration. The server MUST NOT extend it, including while the tool waits for input. At the deadline, the task completes as:
 
 | The server has                     | The task completes as                                                                                                 |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -642,7 +644,7 @@ A client sees the server's progress through three signals:
   - A `failed` task carries an `error` instead, and places no restriction on calling again.
   - A `cancelled` task carries neither a tool result nor a disposition.
 - **Approved means authorized.** A disposition that begins with `approved-` means that a backend grant and a fresh policy allow authorized execution (see [Completion](#completion-re-evaluate-then-execute)). The backend may have granted without a person.
-- **No automatic repeats.** Once an approval-aware client has identified a call's task as an approval task, for example from the denial envelope's `task` hint, the joined marker or a disposition, it MUST NOT repeat the call automatically after the task ends, except as the last column of the table below allows. For an approval-aware client, that column is normative. For any other task, it follows ordinary Tasks handling.
+- **No automatic repeats.** Once an approval-aware client has identified a call's task as an approval task, for example from the denial envelope's `task` hint, the joined marker or a disposition, it MUST NOT repeat the call automatically after the task ends, except as the last column of the table below allows. For an approval-aware client, that column is normative. The same rule applies to a `tools/call` result that carries a disposition without a task, such as the answer to a caller that lost read permission. For any other task, it follows ordinary Tasks handling.
 - **Disposition, not text.** An approval-aware client decides whether to repeat from the status and the disposition, never from the text of the result, which can echo untrusted data.
 - **Unrecognized dispositions.** An approval-aware client MUST treat an operation whose disposition it does not recognize as possibly executed.
 
@@ -902,7 +904,10 @@ A conformance scenario plus a `sep-NNNN.yaml` traceability file is required for 
 - Revoking a caller's permission to read a task makes its next `tasks/get` fail with `-31403`, and revoking the caller's authorization before the claim ends the task as a terminal denial.
 - A client disconnect before the creating response is committed, racing the execution claim, either cancels the unheld task or loses to the claim, never both.
 - A worker that wrote the start record but did not dispatch by the execution deadline never dispatches, and the task completes `outcome-unknown`.
-- A creator whose read permission is revoked before its response is committed gets the `undisclosed` result with no task ID while the task is pending, and the unheld task is cancelled; after the claim it gets an `outcome-unknown` result with no task ID.
+- A creator or joiner whose read permission is revoked before its response is committed gets one `outcome-unknown` result with no task ID, whatever the task's state; a pending task that no other client holds is cancelled, and one that another client holds continues.
+- An approval does not authorize an action beyond the authority that the creating call delegated, and neither a refreshed credential nor a joining call enlarges it; the downstream credential stays within it.
+- The claim sets the execution deadline within the server's maximum duration.
+- A changed implementation whose continuity with the reviewed effect the server cannot establish ends the task as a terminal denial before the claim, and as `approved-not-executed` after it.
 
 Deployment scenarios, observed at the approval backend or its adapter rather than over MCP:
 
