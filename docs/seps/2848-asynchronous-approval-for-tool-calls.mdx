@@ -702,14 +702,14 @@ A client sees the server's progress through three signals:
 - **No automatic repeats.** An approval-aware client MUST NOT repeat a call automatically except as the last column of the table below allows. For an approval-aware client, that column is normative.
 - **Unrecognized dispositions.** An approval-aware client MUST treat an operation whose disposition it does not recognize as possibly executed.
 
-| Disposition             | What happened                                                                                               | Automatic repeat by an approval-aware client                     |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `approved-executed`     | the tool ran; its result follows the server's statement                                                     | as for any completed call                                        |
-| `denied-not-executed`   | the tool did not run                                                                                        | only as the envelope's `remediation` allows (Actionable Denials) |
-| `approved-not-executed` | execution was authorized but never started                                                                  | never                                                            |
-| `execution-error`       | The tool ran and failed. Read the server's content block to learn which effects occurred or remain unknown. | only when repeating is independently known to be safe            |
-| `outcome-unknown`       | the tool may have run, and its effects may still occur                                                      | only when repeating is independently known to be safe            |
-| an unrecognized value   | unknown                                                                                                     | never; treated as possibly executed                              |
+| Disposition             | What happened                                                                                     | Automatic repeat by an approval-aware client                     |
+| ----------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `approved-executed`     | the tool ran; its result follows the server's statement                                           | as for any completed call                                        |
+| `denied-not-executed`   | the tool did not run                                                                              | only as the envelope's `remediation` allows (Actionable Denials) |
+| `approved-not-executed` | execution was authorized but never started                                                        | never                                                            |
+| `execution-error`       | the tool ran and failed; the server's content block says which effects occurred or remain unknown | only when repeating is independently known to be safe            |
+| `outcome-unknown`       | the tool may have run, and its effects may still occur                                            | only when repeating is independently known to be safe            |
+| an unrecognized value   | unknown                                                                                           | never; treated as possibly executed                              |
 
 **What the first response says.**
 
