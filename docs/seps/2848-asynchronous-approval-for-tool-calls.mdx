@@ -292,28 +292,25 @@ Failures before the claim, each carrying the error that Failure gives:
 **Finality.**
 
 - **Terminal is final.** Once a task is terminal (`completed`, `failed`, or `cancelled`), it is final, permanently fenced against execution, and MUST NOT be reopened. A terminal task MUST NOT change to `failed`.
-- **Cancelled tasks.** Only a winning cancel transition makes a task `cancelled`. When the backend cancels the request of a pending task, the task completes as a terminal denial.
 - **Late backend events.** A backend event that arrives after the execution claim or after the task is terminal, including the backend's report of a cancellation that the server requested, MUST NOT change the task.
 
 **Failure.**
 
 - **Only before the claim.** A task MUST enter `failed` only before an execution claim. Any failure after the claim MUST be a `completed` `CallToolResult` with `approved-not-executed`, `execution-error` or `outcome-unknown`.
 - **Error codes.** The task's `error` carries `-32603` (Internal error) for an authoritative backend `failed` resolution, an internal error, a submission failure (including no handle at the last-acceptance time) or an infrastructure failure. When the request itself met a JSON-RPC error before the claim, the task carries that error, as the Tasks extension requires.
-- **Cleanup and calling again.** A `failed` task's approval request is cancelled under Cleanup in Submission and Recovery. Unlike a denial, `failed` places no restriction on calling again.
 
 **Transient failures.** An operational error prevents the server from obtaining or processing the evidence it needs.
 
 - **When permanent.** An operational error is permanent when the backend or local system reports that the operation cannot succeed on retry with the task's recorded inputs, for example an unsupported backend operation.
 - **When transient.** Timeouts, unavailable dependencies and a status source reporting that it cannot currently determine the grant's status are transient. If permanence is unknown, the server MUST treat the operational error as transient.
 - **Retrying.** On a transient error, the task stays pending. The server retries until the pending deadline decides the task (see Pending deadline in Deadlines and Retention). The server spaces its retries, honors any retry delay that the backend supplies, and stops at the applicable deadline.
-- **No handle by the cutoff.** The cutoff rule in Recovery decides a submission that still has no handle at its last-acceptance time.
 
 #### Denial Envelope
 
 The server includes the Actionable Denials envelope under `io.modelcontextprotocol/authorization`, with `reason: "insufficient_authorization"` while a task is pending. Actionable Denials defines the envelope's meaning and lifetime. This specification fixes where that lifetime ends. It ends at the execution claim, which is where, in Actionable Denials' terms, the server begins carrying out the request.
 
 - **Terminal denial.** On a terminal denial, the envelope appears only in the `_meta` of the `CallToolResult` in the task's `result` field, and carries no hints. The table under Before the execution claim, above, gives its `remediation`.
-- **At the claim.** The server SHOULD send a `notifications/tasks` notification to subscribers when it claims. An `execution-error` or `outcome-unknown` result carries no envelope, as Actionable Denials requires for a failure after the operation has begun.
+- **At the claim.** The server SHOULD send a `notifications/tasks` notification to subscribers when it claims.
 - **Correlation.** Out-of-band approval does not emit the optional `authorizationContextId` of Actionable Denials. The `taskId` correlates the denial with its resolution.
 
 ### Task Input
@@ -446,7 +443,7 @@ The server recovers a pending task by the row below that matches what survived. 
 - **Only while pending.** The server MUST NOT submit, or submit again, the approval request of a task that is no longer pending. Cleanup cancels the request of a task that ended before the claim.
 - **Cutoff.** If the last-acceptance time arrives before the server stores a handle, the task becomes `failed`, even if the pending deadline also expires. This applies only to a task that is still pending then.
 - **Definitive failure.** A definitive failure of a pending task's submission also completes the task as `failed`. A submission failure is _definitive_ when the backend explicitly and permanently rejects the submission, or when a local invariant fails, such as a returned handle that is already bound to another task.
-- **Other failures.** Any other failure, such as a timeout or a delivery whose outcome is unknown, is transient. The server then submits again under the same key until the last-acceptance time. It waits for any retry delay that a throttling or unavailable response supplies.
+- **Other failures.** Any other submission failure is transient (see Transient failures in Lifecycle and Task Status).
 
 #### Cleanup
 
@@ -496,7 +493,7 @@ When the approval request of a pending task is granted, the server MUST re-evalu
 
 - **allow**: The server proceeds to the checks below.
 - **retry** (a backing grant is not yet provisioned, or a transient hold applies): The task stays `working`. The server re-evaluates, spacing retries as Transient failures in Lifecycle and Task Status describes, and MUST stop once the approval expires. The server MUST NOT complete the task as a denial solely because re-evaluation returned `retry`. If no re-evaluation has succeeded by the pending deadline, the server MUST complete the task as Pending deadline in Deadlines and Retention specifies.
-- **request** (this approval does not suffice): The task completes as a terminal denial. A task carries one approval request and at most one invocation.
+- **request** (this approval does not suffice): The task completes as a terminal denial, because a task carries only one approval request.
 - **deny**, or **none** (a denial that offers no further action): The task completes as a terminal denial.
 
 #### Checks before the claim
@@ -509,7 +506,7 @@ An approval does not substitute for caller authentication. Immediately before th
 4. **Pinned objects.** For each pinned object, these checks MUST confirm that the object still resolves as bound and, where a revision is pinned, is at that revision.
 5. **Outcome.** The server MUST use the first applicable rule for the evidence it has when it commits the transition.
    - **Failed security check.** If a security check fails definitively, the task completes as a terminal denial with `undisclosed`. A security check fails definitively when its evidence is conclusive and contradicts a required fact or lacks the required proof. Examples are a revoked grant, a grant for a different invocation, and a binding change that the server cannot evaluate (item 2). A response reporting that the status cannot currently be determined is a transient operational error.
-   - **Other policy decision.** If current policy gives a decision other than `allow`, apply the re-evaluation rules above. In particular, `deny` or `none` after a grant gives a terminal denial with `unavailable`.
+   - **Other policy decision.** If current policy gives a decision other than `allow`, apply the re-evaluation rules above.
    - **Operational error.** If an operational error prevented completion of a check, a permanent error makes the task `failed` with `-32603`. A transient error keeps it pending under Transient failures. An authoritative `failed` resolution from the approval backend also makes a pending task `failed` with `-32603`.
    - **Allow.** With a current `allow` and every required check satisfied, proceed to Claim and start record.
 
@@ -915,11 +912,9 @@ Deployment scenarios, observed at the approval backend or its adapter rather tha
 
 - **Task access control.** Task IDs are unguessable single-task handles. Before giving any response that depends on whether a task exists, the server MUST authenticate the caller, check the request's Tasks capability, and authorize the caller against the task's originating authorization context. It MUST also check current permission for the requested action using the request's credential.
   - **Reused decisions.** For repeated `tasks/get` requests, the server MAY reuse an earlier authorization decision only when the deployment can establish that it remains valid for the same credential, task and action. The maximum decision age that bounds the execution claim does not establish that read permission survived a revocation.
-  - **Matching calls.** A matching `tools/call` requires permission to read the task before committing a `CreateTaskResult` (see [Handling a Tool Call](#handling-a-tool-call)).
   - **Errors on task methods.** On `tasks/get`, `tasks/update` and `tasks/cancel`, an unknown or foreign task ID MUST receive the same `-32602` (Invalid params) error. For an owner who lacks permission for the method's action (reading the task on `tasks/get`, answering its input on `tasks/update`, cancelling it on `tasks/cancel`), the server MUST return `-31403` with an Actionable Denials envelope in `error.data._meta` carrying `reason: "insufficient_authorization"` and `remediation: "undisclosed"`. The error discloses no task contents and leaves the task unchanged.
   - **Subscriptions.** For `subscriptions/listen`, the server MUST use the subscription request's credential to check ownership and current read permission for each requested ID before acknowledging it and before sending each `notifications/tasks`. It MUST omit unknown or unauthorized IDs from the acknowledgement and suppress notifications for them.
 - **Client-visible content.** The server MUST NOT include approver identity, or the approver's comments and reasons, in any field sent to the client, including nested results, errors, input requests, notifications and `_meta`. It can still give its own authorized explanation of the denial or remedy. It MUST NOT leak other approval contents through `statusMessage`.
-- **Confused deputy.** An approval applies only within the originally evaluated scope; the server MUST NOT let a client steer execution to a different operation.
 - **Callback authenticity.** A backend callback MUST be authenticated, and it MUST NOT change task state by itself: it only prompts the server to read the backend's authoritative status.
 - **Untrusted model-facing text.** `statusMessage` and every other string the server writes for the model, including its own `content` block in a terminal result, MUST NOT carry unsanitized text from untrusted sources. Client Requirements says how a client presents task status to a model.
 - **Approval-request amplification.**
