@@ -148,6 +148,31 @@ The server MUST find any non-terminal approval task that matches the call (see [
 
 **Joined marker.** The joining call's `CreateTaskResult` MUST carry `io.modelcontextprotocol/tool-approval-joined: true` in its `_meta`. It can also carry a `statusMessage` that says so (for example, "This call matched an existing transfer request. No second transfer was scheduled."). The marker belongs to that response only.
 
+A second matching call made while the transfer in the End-to-End Example is pending joins that task. Its `CreateTaskResult` carries the marker; the first call's response and later `tasks/get` results do not:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "result": {
+    "resultType": "task",
+    "taskId": "786512e2-9e0d-44bd-8f29-789f320fe840",
+    "status": "working",
+    "createdAt": "2026-06-02T10:30:00Z",
+    "lastUpdatedAt": "2026-06-02T10:41:00Z",
+    "ttlMs": 604800000,
+    "_meta": {
+      "io.modelcontextprotocol/authorization": {
+        "reason": "insufficient_authorization",
+        "remediation": "available",
+        "remediationHints": [{ "type": "task" }]
+      },
+      "io.modelcontextprotocol/tool-approval-joined": true
+    }
+  }
+}
+```
+
 #### A new call
 
 Otherwise the server evaluates the call afresh and MUST answer by the first row that fits:
@@ -165,7 +190,7 @@ Input capabilities in Task Input says when required input cannot be collected. A
 - **No execution on a requestable denial.** The server MUST NOT execute a tool on a requestable denial alone.
 - **The new task.** A new approval task holds the call binding, the call's declared capabilities and a submission key. It starts `input_required` when the backend needs input before submission, and `working` otherwise.
 - **Direct execution.** Acceptance of an allowed call for direct execution exists only within the atomic step. It keeps a matching task from being created at the same moment, but it does not stop a later identical call from entering approval.
-- **Missing Tasks capability.** The `-32021` (Missing Required Client Capability) error names `io.modelcontextprotocol/tasks` under `data.requiredCapabilities.extensions`, in the form the Tasks extension specifies. It carries no envelope and does not use `-31403`. A denial that the server does not resolve through out-of-band approval follows Actionable Denials alone and can carry `undisclosed`.
+- **Missing Tasks capability.** The `-32021` (Missing Required Client Capability) error names `io.modelcontextprotocol/tasks` under `error.data.requiredCapabilities.extensions`, as in the Tasks extension's [example](https://github.com/modelcontextprotocol/ext-tasks/blob/main/specification/2026-07-28/tasks.md#capability-negotiation). It carries no envelope and does not use `-31403`. A denial that the server does not resolve through out-of-band approval follows Actionable Denials alone and can carry `undisclosed`.
 
 #### The atomic step
 
@@ -554,6 +579,38 @@ The claim fixes the _execution deadline_, by which the invocation must begin and
 | a start record and no known result | `outcome-unknown`, and its body says: "The tool may already have run. Its effects may still occur after this result." |
 | a claim only, with no start record | `approved-not-executed`, with `isError: true` and no envelope                                                         |
 
+If the transfer in the End-to-End Example has a start record but no known result at its execution deadline, `tasks/get` returns:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 9,
+  "result": {
+    "resultType": "complete",
+    "taskId": "786512e2-9e0d-44bd-8f29-789f320fe840",
+    "status": "completed",
+    "createdAt": "2026-06-02T10:30:00Z",
+    "lastUpdatedAt": "2026-06-03T09:20:00Z",
+    "ttlMs": 604800000,
+    "result": {
+      "resultType": "complete",
+      "content": [
+        {
+          "type": "text",
+          "text": "The tool may already have run. Its effects may still occur after this result. Do not repeat this call automatically unless repeating it is known to be safe."
+        }
+      ],
+      "isError": true,
+      "_meta": {
+        "io.modelcontextprotocol/tool-approval-disposition": "outcome-unknown"
+      }
+    }
+  }
+}
+```
+
+With no start record at the deadline, the same result shape carries `approved-not-executed`, and the body says the tool never ran and nothing took effect.
+
 - **Input keys.** At the deadline, the server MUST close all outstanding tool-input keys atomically with that terminal transition. It MUST ignore subsequent answers to those keys. An authorized `tasks/update` for the retained task receives the normal empty acknowledgement and cannot resume the invocation.
 - **Recovered tasks.** Recovery never begins an invocation. For a task recovered after its claim, the server accepts a result from the worker that claimed it until the execution deadline.
 - **Late results.** An invocation still running at the deadline continues, subject to any deadline condition enforced where the effect occurs. Its result does not change a task that is already terminal.
@@ -594,7 +651,7 @@ The claim fixes the _execution deadline_, by which the invocation must begin and
   - The approval request or the approval of a pending task expires.
 - **How the task ends.** The task then completes as a terminal denial, unless the cutoff rule in Recovery makes it `failed`.
 
-**Retention.** _Result retention_ is how long the server keeps a terminal result retrievable. The server MUST extend `ttlMs` when needed so that `createdAt` plus `ttlMs` covers the earliest expiry that this table permits for the task's phase:
+**Retention.** _Result retention_ is how long the server keeps a terminal result retrievable. Result retention MUST be at least five minutes or twice the longest `pollIntervalMs` the server advertised for that task, whichever is longer. The server MUST extend `ttlMs` when needed so that `createdAt` plus `ttlMs` covers the earliest expiry that this table permits for the task's phase:
 
 | Phase             | Earliest permitted expiry                          |
 | ----------------- | -------------------------------------------------- |
