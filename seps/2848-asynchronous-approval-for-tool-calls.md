@@ -202,6 +202,7 @@ If the allow decision is no longer valid, the server evaluates again.
 - **Snapshot and commitment.** The server MUST capture the task snapshot and commit its `CreateTaskResult` in one atomic step, ordered with every task status change and every transition out of pending, including the execution claim.
 - **What the response carries.** The response MUST carry `resultType: "task"` and the status at commitment (including `completed`, `failed` or `cancelled`). It carries the denial envelope exactly while pending and the joined marker only for a join.
 - **What it never carries.** The server MUST omit `result`, `error` and `inputRequests` from the `CreateTaskResult` in every state. To learn the outcome or answer outstanding input, the client reads `tasks/get` or a `notifications/tasks` snapshot. In particular, `completed` alone does not establish that the tool succeeded.
+- **Read permission at commitment.** Before committing a joining call's `CreateTaskResult`, the server verifies that the caller still has read permission. If permission has been lost, it returns the `undisclosed` tool result from the matching table (see [A matching task](#a-matching-task)).
 
 ### Lifecycle and Task Status
 
@@ -426,7 +427,7 @@ The server recovers a pending task by the row below that matches what survived. 
 - **Only while pending.** The server MUST NOT submit, or submit again, the approval request of a task that is no longer pending. Cleanup cancels the request of a task that ended before the claim.
 - **Cutoff.** If the last-acceptance time arrives before the server stores a handle, the task becomes `failed`, even if the pending deadline also expires. This applies only to a task that is still pending then.
 - **Definitive failure.** A definitive failure of a pending task's submission also completes the task as `failed`. A submission failure is _definitive_ when the backend explicitly and permanently rejects the submission, or when a local invariant fails, such as a returned handle that is already bound to another task.
-- **Other failures.** Any other submission failure is transient (see Transient failures in Lifecycle and Task Status).
+- **Other failures.** Every other submission failure is transient. The server spaces its retries as Transient failures in Lifecycle and Task Status describes.
 
 #### Cleanup
 
@@ -742,7 +743,7 @@ The decision is a requestable denial. The server creates a task, returns it inst
 }
 ```
 
-While the approval is pending, `tasks/get` returns this task with the denial envelope. Once the server claims execution, the envelope is gone. Once the tool has run, `tasks/get` returns the result:
+While the approval is pending, `tasks/get` returns this task with the denial envelope. After the backend grants approval and the server's fresh authorization checks pass, the server claims execution and removes the envelope. Once the tool has run, `tasks/get` returns the result:
 
 ```json
 {
@@ -898,6 +899,7 @@ Deployment scenarios, observed at the approval backend or its adapter rather tha
   - **Errors on task methods.** On `tasks/get`, `tasks/update` and `tasks/cancel`, an unknown or foreign task ID MUST receive the same `-32602` (Invalid params) error. For an owner who lacks permission for the method's action (reading the task on `tasks/get`, answering its input on `tasks/update`, cancelling it on `tasks/cancel`), the server MUST return `-31403` with an Actionable Denials envelope in `error.data._meta` carrying `reason: "insufficient_authorization"` and `remediation: "undisclosed"`. The error discloses no task contents and leaves the task unchanged.
   - **Subscriptions.** For `subscriptions/listen`, the server MUST use the subscription request's credential to check ownership and current read permission for each requested ID before acknowledging it and before sending each `notifications/tasks`. It MUST omit unknown or unauthorized IDs from the acknowledgement and suppress notifications for them.
 - **Client-visible content.** The server MUST NOT include approver identity, or the approver's comments and reasons, in any field sent to the client, including nested results, errors, input requests, notifications and `_meta`. It can still give its own authorized explanation of the denial or remedy. It MUST NOT leak other approval contents through `statusMessage`.
+- **Confused deputy.** [Call Binding](#call-binding) defines what the grant authorizes, and [Invocation](#invocation) enforces those limits when the tool runs.
 - **Callback authenticity.** A backend callback MUST be authenticated, and it MUST NOT change task state by itself: it only prompts the server to read the backend's authoritative status.
 - **Untrusted model-facing text.** `statusMessage` and every other string the server writes for the model, including its own `content` block in a terminal result, MUST NOT carry unsanitized text from untrusted sources. Client Requirements says how a client presents task status to a model.
 - **Approval-request amplification.**
