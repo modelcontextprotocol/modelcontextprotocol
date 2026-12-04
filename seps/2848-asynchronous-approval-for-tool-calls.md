@@ -316,7 +316,7 @@ Answering input is not granting approval. This interaction can collect input at 
 - **Awaiting confirmation.** Both behaviors above await the core and Tasks maintainers:
   - Whether new in-task input may follow the creating call's capabilities, a departure from the core rule that a server does not infer capabilities from prior requests.
   - Whether reporting already-outstanding input in a poll or notification counts as issuing it under that poll's or subscription's capabilities.
-- **Input the client cannot provide.** When the backend requires input that the client cannot provide through any request kind the call declared:
+- **Input the client cannot provide.** When the call declared Tasks and the backend requires input that the client cannot provide through any request kind the call declared (a call that did not declare Tasks gets `-32021` first, as the table in A new call orders):
   - **Before the task is created**, the server MUST NOT create a task or submit the approval request. It returns a `CallToolResult` with `isError: true` that says which input is missing, with `remediation: "undisclosed"`, as Actionable Denials requires.
   - **Once the task exists**, the server MUST NOT set the task to `input_required`. It completes the task as a terminal denial.
 
@@ -639,6 +639,7 @@ A client sees the server's progress through three signals:
 - **Approved means authorized.** A disposition that begins with `approved-` means that a backend grant and a fresh policy allow authorized execution (see [Completion](#completion-re-evaluate-then-execute)). The backend may have granted without a person.
 - **No automatic repeats.** An approval-aware client MUST NOT repeat a call automatically except as the last column of the table below allows. For an approval-aware client, that column is normative.
 - **Unrecognized dispositions.** An approval-aware client MUST treat an operation whose disposition it does not recognize as possibly executed.
+- **Approval-task rows.** The client applies the `failed` and `cancelled` approval-task rows only if it has identified the task as an approval task, for example from the denial envelope's `task` hint or the joined marker. Otherwise it follows ordinary Tasks handling.
 
 | Disposition or status     | What happened                                                                                     | Automatic repeat by an approval-aware client                     |
 | ------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -684,7 +685,7 @@ A client sees the server's progress through three signals:
 - **Cancelled calls.** A `tools/call` can be cancelled before response commitment, including by a disconnect on Streamable HTTP. If that happens and no other response for that task is committed or outstanding, the server attempts to cancel the task, which no client holds. The execution claim can still win (see Cancelling a call before its response in Cancellation).
 - **Cancelling a held task.** A client cancels a task it holds only with `tasks/cancel`, never with `notifications/cancelled` (see Cancelling a task in Cancellation).
 - **Terminal status.** An authorized `tasks/cancel` for a known task receives the normal empty acknowledgement even when the execution claim has already won. An approval-aware client therefore SHOULD observe the terminal status before discarding the task ID, and read the outcome from its status and disposition. An approval-aware client SHOULD do so for any task that a `tools/call` returned, because a claim that wins before the creating response is committed makes that response `working` with no denial envelope or joined marker, like an ordinary task.
-- **Access errors.** On `tasks/get`, `tasks/update` and `tasks/cancel`, an unknown or foreign task ID gets `-32602`. On those methods, an owner without permission for the action gets `-31403` with `undisclosed`. The refused request leaves the task unchanged (see Task access control in Security Implications). Repeating a task method after this error is not a retry under Actionable Denials, so the client can keep polling in case its permission is restored.
+- **Access errors.** On `tasks/get`, `tasks/update` and `tasks/cancel`, an unknown or foreign task ID gets `-32602`. On those methods, an owner without permission for the action gets `-31403` with `undisclosed`. The refused request leaves the task unchanged (see Task access control in Security Implications). Repeating `tasks/get` for a task the client holds is not a retry under Actionable Denials, so the client can keep polling in case its permission is restored. A refused `tasks/update` or `tasks/cancel` stays under Actionable Denials' rule for `undisclosed`.
 
 ### Differences from Core MCP and Tasks
 
