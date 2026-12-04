@@ -637,7 +637,7 @@ A client sees the server's progress through three signals:
 
 **Whether a call started another operation.**
 
-- **A lost task ID.** A client can lose the response after the server commits it. The Tasks extension recommends persisting task IDs durably. A client that lost the first response cannot recover that task by repeating the `tools/call`: the repeat is a new call that can start a second operation, and the original result cannot be observed, although its effect may still occur.
+- **A lost first response.** If an approval-aware client declares Tasks support on a `tools/call` and receives no first response, it MUST NOT repeat the call automatically unless it independently knows that repeating it is safe. A repeat starts a new operation. The original operation may still take effect.
 - **At-most-once per task.** At-most-once holds per task. Two identical calls are two operations, each with its own task and approval request.
 
 **Who is asking for input.**
@@ -862,6 +862,7 @@ A conformance scenario plus a `sep-NNNN.yaml` traceability file is required for 
 - A client disconnect before the creating response is committed, racing the execution claim, either cancels the unheld task or loses to the claim, never both.
 - A worker that wrote the start record but did not dispatch by the execution deadline never dispatches, and the task completes `outcome-unknown`.
 - A creator whose read permission is revoked before its response is committed gets one `outcome-unknown` result with no task ID, whatever the task's state, and a pending task is cancelled.
+- The server commits the creation response for a non-idempotent tool call and the response is lost; the approval-aware client sends no second `tools/call` on timeout.
 - An approval does not authorize an action beyond the authority that the creating call delegated, and a refreshed credential does not enlarge it; the downstream credential stays within it.
 - The claim sets the execution deadline within the server's maximum duration.
 - A changed implementation whose continuity with the reviewed effect the server cannot establish ends the task as a terminal denial before the claim, and as `approved-not-executed` after it.
