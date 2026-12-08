@@ -121,8 +121,11 @@ stays tied to a header that is absent on SSE `GET`s.
 - **TypeScript and Python SDKs:** prototype branches that make `Origin`
   validation opt-in while keeping `Host` validation on by default will be
   linked here.
-- **Conformance:** the existing `dns-rebinding-protection` scenario already
-  covers item 1.
+- **Conformance:** the `dns-rebinding-protection` scenario sends an invalid
+  `Host` and an invalid `Origin` together, so it does not distinguish the two.
+  For the draft protocol version, a check that sends an invalid `Host` with a
+  valid localhost `Origin` and expects a 4xx will be added, so that a server
+  validating only `Origin` fails it. The conformance PR will be linked here.
 
 ## Open Questions
 
