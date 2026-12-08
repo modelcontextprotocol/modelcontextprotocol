@@ -2,12 +2,13 @@
 
 `docs-preview.yml` builds docs for same-repository PRs and publishes them to
 `docs-pr-<number>`. Mintlify renders that branch, and a PR comment links to the
-preview. Updates reuse the branch and URL. Fork and Dependabot PRs are skipped;
+preview. Updates reuse the branch and URL. Fork PRs are skipped;
 `Docs validate` still checks them.
 
-## Enable
+## Setup
 
-Merge the validation and preview workflows before enabling publication.
+Publication runs automatically on same-repository PR events. Configure the
+credentials and branch permissions before running the workflow.
 
 1. Confirm the Mintlify project can create previews and reads content from `docs/`.
    Add repository variable `MINTLIFY_PROJECT_ID` and secret `MINTLIFY_API_KEY`
@@ -16,11 +17,13 @@ Merge the validation and preview workflows before enabling publication.
    create, update, and delete these branches while preventing manual changes.
    Commits append normally; force pushes are unnecessary. Verify the permitted
    identity: `GITHUB_TOKEN` does not automatically bypass rulesets. If it cannot
-   satisfy the rules, update the publisher to use an allowed App token before enabling.
-3. Set repository variable `DOCS_PREVIEWS_ENABLED` to `true`. Open a test PR or
-   push a commit to an existing same-repository PR.
+   satisfy the rules, update the publisher to use an allowed App token.
+3. Open a test PR or push a commit to an existing same-repository PR.
 4. Check the generated pages and assets, update the PR, then close it and verify
    branch cleanup. Confirm forks skip publication and failed builds do not publish.
+
+Dependabot PRs also attempt publication, but GitHub's default token and secret
+restrictions can prevent them from pushing branches or calling Mintlify.
 
 The first job generates and validates the docs, then commits them to the preview
 branch. It has repository write permission, with Git credentials supplied to the
@@ -42,7 +45,7 @@ dashboard. Do not assume branch deletion removes an API-created preview; see
 [preview lifetime](https://www.mintlify.com/docs/deploy/preview-deployments#preview-lifetime).
 
 Rerun the latest workflow to retry. Manual reruns use the original run’s revision.
-Disable new previews by setting `DOCS_PREVIEWS_ENABLED` to `false`; this also stops
-automatic branch cleanup. Delete remaining preview branches and hosted previews
-manually if needed. Build errors preserve the last published preview; deployment
+Disabling the workflow also stops automatic branch cleanup. Delete remaining
+preview branches and hosted previews manually if needed.
+Build errors preserve the last published preview; deployment
 errors appear in the workflow or Mintlify dashboard.

@@ -23,10 +23,8 @@ jobs:
     permissions:
       contents: write
     if: >-
-      vars.DOCS_PREVIEWS_ENABLED == 'true' &&
       github.event.action != 'closed' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login != 'dependabot[bot]'
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -121,6 +119,8 @@ jobs:
           STATUS_ID: ${{ steps.preview.outputs.status_id }}
         with:
           script: |
+            const { setTimeout } = require('node:timers/promises');
+
             // Poll this deployment for up to five minutes, leaving time to update the comment.
             const deadline = Date.now() + 5 * 60 * 1000;
             while (Date.now() < deadline) {
@@ -143,7 +143,7 @@ jobs:
                 return;
               }
               if (!['queued', 'in_progress'].includes(status)) throw new Error(`Unexpected Mintlify status: ${status}`);
-              await new Promise(resolve => setTimeout(resolve, 10000));
+              await setTimeout(10000);
             }
             core.setOutput('status', 'Timed out');
             core.setFailed('Mintlify preview was not ready within five minutes.');
@@ -166,10 +166,8 @@ jobs:
 
   cleanup:
     if: >-
-      vars.DOCS_PREVIEWS_ENABLED == 'true' &&
       github.event.action == 'closed' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login != 'dependabot[bot]'
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: write
