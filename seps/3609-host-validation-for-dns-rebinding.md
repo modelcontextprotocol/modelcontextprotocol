@@ -45,11 +45,14 @@ v1.6.0.
 In "Security & Endpoint" of `basic/transports/streamable-http`, replace item 1
 with:
 
-1. Servers **MUST** validate the `Host` header on all incoming connections to
-   prevent DNS rebinding attacks.
-   - If the `Host` header is invalid, servers **MUST** respond with HTTP 403
-     Forbidden. The HTTP response body **MAY** comprise a JSON-RPC _error
-     response_ that has no `id`.
+1. Servers reachable on a loopback or private-network address **MUST**
+   validate the `Host` header to prevent DNS rebinding attacks; other servers
+   **SHOULD**. A `Host` is valid if its hostname names the server: a domain
+   the server is configured to serve, or an IP literal or loopback name for
+   the address the request arrived on.
+   - If the `Host` header is missing or invalid, servers **MUST** respond with
+     an HTTP 4xx status. The HTTP response body **MAY** comprise a JSON-RPC
+     _error response_ that has no `id`.
 
 The remaining items are unchanged.
 
@@ -90,7 +93,7 @@ stays tied to a header that is absent on SSE `GET`s.
   rejects non-JSON POST bodies. A JSON body forces a CORS preflight, which a
   server without CORS headers fails, and a non-JSON body is rejected before it
   reaches a tool. The official SDKs do both by default on the MCP endpoint, but
-  the specification requires neither. See Open Question 2.
+  the specification requires neither. See Open Question 1.
 
 ## Reference Implementation
 
@@ -104,9 +107,7 @@ stays tied to a header that is absent on SSE `GET`s.
 
 ## Open Questions
 
-1. The Python SDK rejects an invalid `Host` with 421 Misdirected Request rather
-   than 403. Should item 1 allow any 4xx, as the conformance scenario does?
-2. **CORS on unauthenticated local servers.** Today the `Origin` check also
+1. **CORS on unauthenticated local servers.** Today the `Origin` check also
    neutralizes permissive CORS. The TypeScript SDK's examples add
    `cors({ origin: '*' })` to the MCP endpoint and stay safe only because
    `createMcpExpressApp()` rejects non-localhost origins on loopback binds.
@@ -126,7 +127,7 @@ stays tied to a header that is absent on SSE `GET`s.
    - servers **MUST NOT** reflect an arbitrary `Origin` together with
      `Access-Control-Allow-Credentials: true`?
 
-3. **Scope beyond Streamable HTTP.** This change relies on browsers enforcing
+2. **Scope beyond Streamable HTTP.** This change relies on browsers enforcing
    CORS preflight on cross-origin HTTP requests. Browsers do not apply CORS to
    WebSocket, so a cross-site page can open a WebSocket to `localhost` without
    any DNS rebinding, and a `Host` check passes it because the request
