@@ -1,4 +1,4 @@
-# SEP-0000: File Uploads and Downloads Extension
+# SEP-3635: File Uploads and Downloads Extension
 
 - **Status**: Draft
 - **Type**: Extensions Track
@@ -6,7 +6,7 @@
 - **Author(s)**: Den Delimarsky (@localden)
 - **Sponsor**: Den Delimarsky (@localden)
 - **Extension Identifier**: `io.modelcontextprotocol/files`
-- **PR**: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/0000
+- **PR**: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/3635
 
 ## Abstract
 
