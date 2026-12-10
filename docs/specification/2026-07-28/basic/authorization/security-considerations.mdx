@@ -40,7 +40,11 @@ Implementations **MUST** follow [OAuth 2.1 Section 1.5 "Communication Security"]
 Specifically:
 
 1. All authorization server endpoints **MUST** be served over HTTPS.
+1. All MCP server endpoints, including the Protected Resource Metadata endpoint, **MUST** be served over HTTPS.
+   OAuth 2.1 applies this rule to resource servers, which MCP servers are.
 1. All redirect URIs **MUST** be either `localhost` or use HTTPS.
+1. Implementations **MUST NOT** use TLS 1.0 or TLS 1.1, and **SHOULD** support TLS 1.3 and prefer it over earlier
+   versions, in line with [BCP 195](https://www.rfc-editor.org/info/bcp195).
 
 ## Authorization Code Protection
 
