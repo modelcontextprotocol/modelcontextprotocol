@@ -4,7 +4,7 @@
 - **Type**: Standards Track
 - **Created**: 2026-04-17
 - **Updated**: 2026-12-08
-- **Author(s)**: Kurtis Van Gent (@kurtisvg), Mark Roth (@markdroth), Kryspin Ziemski (@kziemski), Shaun Smith (@evalstate)
+- **Author(s)**: Kurtis Van Gent (@kurtisvg), Mark Roth (@markdroth), Kryspin Ziemski (@kziemski), Shaun Smith (@evalstate), Luca Chang (@LucaButBoring)
 - **Sponsor**: Transports Working Group
 - **PR**: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2598
 - **Prerequisites**:
