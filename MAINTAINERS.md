@@ -2,7 +2,7 @@
 
 This document lists current maintainers in the Model Context Protocol project.
 
-**Last updated:** December 1, 2026
+**Last updated:** December 14, 2026
 
 ## Lead Maintainers
 
@@ -57,10 +57,13 @@ For this first release, two of the [Lead Maintainers](https://modelcontextprotoc
 
 ### Swift SDK
 
-- [Matt Zmuda](https://github.com/mattt)
 - [Carl Peaslee](https://github.com/carlpeaslee)
 - [Maksym Mova](https://github.com/movetz)
 - [Stephen Tallent](https://github.com/stallent)
+
+#### Swift SDK Emeritus
+
+- [Mattt Zmuda](https://github.com/mattt)
 
 ### Go SDK
 
