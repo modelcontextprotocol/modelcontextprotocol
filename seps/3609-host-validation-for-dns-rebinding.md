@@ -103,18 +103,12 @@ stays tied to a header that is absent on SSE `GET`s.
 
 - DNS rebinding protection is unchanged or stronger: `Host` is also checked on
   the SSE `GET`, where `Origin` is absent.
-- Removing the `Origin` requirement removes an incidental CSRF defense for
-  servers that accept ambient credentials such as cookies. Such servers should
-  apply standard CSRF defenses, for example `Origin` checks or `SameSite`
-  cookies, as they would for any HTTP API.
-- An unauthenticated local server without an `Origin` check is protected from
-  cross-site requests only while it sends no permissive CORS headers and
-  rejects non-JSON POST bodies. A JSON body forces a CORS preflight, which a
-  server without CORS headers fails, and a non-JSON body is rejected before it
-  reaches a tool. The official SDKs do both by default on the MCP endpoint.
-  Items 4 and 5 now require this: non-JSON POST bodies are rejected, and a
-  server that allows cross-origin requests without a non-ambient credential
-  validates `Origin`.
+- Removing the `Origin` requirement removes an incidental defense against
+  cross-site requests. Two new rules keep that defense where it matters.
+  Servers must reject non-JSON POST bodies, so any cross-site request needs a
+  CORS preflight first. Servers that allow cross-origin requests without a
+  non-ambient credential, including servers that rely on cookies, must validate
+  `Origin`.
 
 ## Reference Implementation
 
