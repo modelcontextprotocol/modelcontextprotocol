@@ -93,12 +93,11 @@ stays tied to a header that is absent on SSE `GET`s.
   private-network addresses, and reject non-JSON bodies. They need to keep
   `Origin` validation when they enable CORS for a server without a non-ambient
   credential (item 5); otherwise `Origin` validation should be optional.
-- **Conformance:** for the draft protocol version, a new check rejects servers
-  that validate only `Origin`. Checks will also be added for the new rules on
-  JSON bodies and CORS, so servers that accept non-JSON POST bodies, or that
-  allow cross-origin requests without a non-ambient credential and without
-  `Origin` validation, will fail them. Results for earlier protocol versions do
-  not change.
+- **Conformance:** a new check rejects servers that validate only `Origin`.
+  Checks will also be added for the new rules on JSON bodies and CORS, so
+  servers that accept non-JSON POST bodies, or that allow cross-origin requests
+  without a non-ambient credential and without `Origin` validation, will fail
+  them.
 
 ## Security Implications
 
