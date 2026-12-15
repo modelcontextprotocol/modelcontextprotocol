@@ -66,6 +66,13 @@ When implementing Streamable HTTP transport:
 2. When running locally, servers **SHOULD** bind only to localhost
    (127.0.0.1) rather than all network interfaces (0.0.0.0).
 3. Servers **SHOULD** implement proper authentication for all connections.
+4. Servers **MUST** reject POST requests whose `Content-Type` is not
+   `application/json` with an HTTP 4xx status.
+5. Servers that do not require, on every request, a credential the browser
+   does not attach automatically (such as a bearer token in the
+   `Authorization` header) **MUST** validate the `Origin` header if they allow
+   cross-origin requests through CORS, and **MUST** reject requests whose
+   `Origin` they do not trust.
 
 Without these protections, attackers could use DNS rebinding to interact with
 local MCP servers from remote websites.
