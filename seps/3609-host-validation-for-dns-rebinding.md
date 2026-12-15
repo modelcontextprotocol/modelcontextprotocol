@@ -85,11 +85,14 @@ stays tied to a header that is absent on SSE `GET`s.
 
 ## Backward Compatibility
 
-- **Clients:** no change.
-- **Servers:** a server that validates only `Origin` would need to add `Host`
-  validation. The TypeScript, Python and Go SDKs already validate `Host` by
-  default on localhost binds, and the conformance scenario already accepts
-  `Host` validation.
+- **Clients:** no change. They already send `application/json` (item 4).
+- **Servers:** a server that validates only `Origin` must add `Host`
+  validation. It may keep its `Origin` check; it is only required in the case
+  item 5 describes.
+- **SDKs:** they already validate `Host` on loopback and reject non-JSON
+  bodies. They need to add `Host` validation for private-network addresses. The
+  TypeScript and Python SDKs also need to make their `Origin` check optional.
+- **Conformance:** a new check rejects servers that validate only `Origin`.
 
 ## Security Implications
 
