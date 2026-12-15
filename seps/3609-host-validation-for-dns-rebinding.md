@@ -114,13 +114,10 @@ stays tied to a header that is absent on SSE `GET`s.
 
 ## Reference Implementation
 
-- **Go SDK** (v1.6.0+): validates `Host` on loopback by default, makes `Origin`
-  validation opt-in, and rejects non-JSON POST bodies (`mcp/streamable.go`). It
-  does not yet validate `Host` on private-network addresses.
-- **TypeScript and Python SDKs:** prototype branches will be linked here. They
-  will validate `Host` on loopback and private-network addresses by default,
-  and make `Origin` validation optional except for servers that allow
-  cross-origin requests without a non-ambient credential.
+- **Prototype: Go SDK** (v1.8.0+, `mcp/streamable.go`): validates `Host` on
+  loopback by default, makes `Origin` validation opt-in, rejects non-JSON POST
+  bodies, and sends no CORS headers on the MCP endpoint. It does not yet
+  validate `Host` on private-network addresses.
 - **Conformance:** the `dns-rebinding-protection` scenario sends an invalid
   `Host` and an invalid `Origin` together, so it does not distinguish the two.
   For the draft protocol version, a check that sends an invalid `Host` with a
