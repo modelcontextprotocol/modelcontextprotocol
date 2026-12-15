@@ -72,9 +72,9 @@ Items 2 and 3 are unchanged.
 always names the attacker's domain. `Origin` validation is a defense against
 cross-site request forgery, which is a general HTTP concern rather than one
 specific to MCP, as the Go SDK's `docs/rough_edges.md` notes about its
-`CrossOriginProtection` option. The spec requires them where MCP servers are
-actually exposed: item 5, for servers that allow cross-origin requests without
-a non-ambient credential.
+`CrossOriginProtection` option. The spec requires it only where MCP servers are
+actually exposed: servers that allow cross-origin requests without a
+non-ambient credential.
 
 **Alternative considered:** keeping the `Origin` requirement and adding scheme
 wildcards (`chrome-extension://*`, `moz-extension://*`) to SDK allowlists. The
@@ -85,14 +85,16 @@ stays tied to a header that is absent on SSE `GET`s.
 
 ## Backward Compatibility
 
-- **Clients:** no change. They already send `application/json` (item 4).
+- **Clients:** no change, as long as they send `Content-Type: application/json`
+  on POST requests.
 - **Servers:** a server that validates only `Origin` must add `Host`
-  validation. It may keep its `Origin` check; it is only required in the case
-  item 5 describes.
+  validation. It may keep its `Origin` check. `Origin` validation is only
+  required for servers that allow cross-origin requests without a non-ambient
+  credential.
 - **SDKs:** by default, SDKs need to validate `Host` on loopback and
-  private-network addresses, and reject non-JSON bodies. They need to keep
+  private-network addresses, and reject non-JSON bodies. SDKs need to keep
   `Origin` validation when they enable CORS for a server without a non-ambient
-  credential (item 5); otherwise `Origin` validation should be optional.
+  credential; otherwise `Origin` validation should be optional.
 - **Conformance:** a new check rejects servers that validate only `Origin`.
   Checks will also be added for the new rules on JSON bodies and CORS, so
   servers that accept non-JSON POST bodies, or that allow cross-origin requests
@@ -112,11 +114,13 @@ stays tied to a header that is absent on SSE `GET`s.
 
 ## Reference Implementation
 
-- **Go SDK** (v1.6.0+): `Host` validation on loopback by default, `Origin`
-  opt-in (`mcp/streamable.go`).
-- **TypeScript and Python SDKs:** prototype branches that make `Origin`
-  validation opt-in while keeping `Host` validation on by default will be
-  linked here.
+- **Go SDK** (v1.6.0+): validates `Host` on loopback by default, makes `Origin`
+  validation opt-in, and rejects non-JSON POST bodies (`mcp/streamable.go`). It
+  does not yet validate `Host` on private-network addresses.
+- **TypeScript and Python SDKs:** prototype branches will be linked here. They
+  will validate `Host` on loopback and private-network addresses by default,
+  and make `Origin` validation optional except for servers that allow
+  cross-origin requests without a non-ambient credential.
 - **Conformance:** the `dns-rebinding-protection` scenario sends an invalid
   `Host` and an invalid `Origin` together, so it does not distinguish the two.
   For the draft protocol version, a check that sends an invalid `Host` with a
