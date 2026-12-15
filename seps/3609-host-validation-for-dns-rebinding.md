@@ -72,8 +72,9 @@ Items 2 and 3 are unchanged.
 always names the attacker's domain. `Origin` validation is a defense against
 cross-site request forgery, which is a general HTTP concern rather than one
 specific to MCP, as the Go SDK's `docs/rough_edges.md` notes about its
-`CrossOriginProtection` option. The spec therefore does not replace the
-`Origin` requirement with another.
+`CrossOriginProtection` option. The spec requires them where MCP servers are
+actually exposed: item 5, for servers that allow cross-origin requests without
+a non-ambient credential.
 
 **Alternative considered:** keeping the `Origin` requirement and adding scheme
 wildcards (`chrome-extension://*`, `moz-extension://*`) to SDK allowlists. The
