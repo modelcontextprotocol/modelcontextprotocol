@@ -108,9 +108,10 @@ stays tied to a header that is absent on SSE `GET`s.
 - **Servers:** a server that validates only `Origin` must add `Host`
   validation. It may keep its `Origin` check; it is only required in the case
   item 5 describes.
-- **SDKs:** they already validate `Host` on loopback and reject non-JSON
-  bodies. They need to add `Host` validation for private-network addresses. The
-  TypeScript and Python SDKs also need to make their `Origin` check optional.
+- **SDKs:** by default, SDKs need to validate `Host` on loopback and
+  private-network addresses, and reject non-JSON bodies. They need to keep
+  `Origin` validation when they enable CORS for a server without a non-ambient
+  credential (item 5); otherwise `Origin` validation should be optional.
 - **Conformance:** a new check rejects servers that validate only `Origin`.
 
 ## Security Implications
