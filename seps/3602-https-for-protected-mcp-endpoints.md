@@ -18,7 +18,7 @@ On plain HTTP, an attacker on the network path can read access tokens, or change
 
 ## Specification
 
-In the draft specification, the first list item under [Communication Security](https://modelcontextprotocol.io/specification/draft/basic/authorization/security-considerations#communication-security) changes:
+In the draft specification, the first list item under [Communication Security](https://modelcontextprotocol.io/specification/draft/basic/authorization/security-considerations#communication-security) changes, and a new item sets the minimum TLS version:
 
 ```diff
  Specifically:
@@ -28,11 +28,24 @@ In the draft specification, the first list item under [Communication Security](h
 +   tokens, and all Protected Resource Metadata URLs, including the one in
 +   `resource_metadata`, **MUST** use HTTPS.
  1. All redirect URIs **MUST** be either `localhost` or use HTTPS.
++1. Implementations **MUST NOT** use TLS 1.0 or TLS 1.1, and **SHOULD** support
++   TLS 1.3 and prefer it over earlier versions, in line with
++   [BCP 195](https://www.rfc-editor.org/info/bcp195).
+```
+
+The [Standards Compliance](https://modelcontextprotocol.io/specification/draft/basic/authorization#standards-compliance) section of the Authorization overview links to these requirements:
+
+```diff
+ - OpenID Connect Dynamic Client Registration 1.0 ([OpenID Connect Registration](https://openid.net/specs/openid-connect-registration-1_0.html))
++
++Requirements for communication security, including HTTPS and TLS configuration under
++[BCP 195](https://www.rfc-editor.org/info/bcp195), are described in
++[Security Considerations](/specification/draft/basic/authorization/security-considerations#communication-security).
 ```
 
 ## Rationale
 
-The change makes the Section 1.5 requirement explicit for MCP servers. It names the metadata URL because `resource_metadata` can point to another host. Removing the list and relying on the reference would also close the gap, but implementers would have to find the requirement in OAuth 2.1. There is no loopback exception because Section 1.5 allows `http` only for loopback redirect URIs, and [RFC 9728 Section 1.2](https://datatracker.ietf.org/doc/html/rfc9728#section-1.2) defines a resource identifier as an `https` URL.
+The change makes the Section 1.5 requirement explicit for MCP servers. It names the metadata URL because `resource_metadata` can point to another host. Removing the list and relying on the reference would also close the gap, but implementers would have to find the requirement in OAuth 2.1. The TLS item follows [BCP 195](https://www.rfc-editor.org/info/bcp195), so implementers do not have to infer the minimum version. The link from the Authorization overview makes these requirements visible to readers who start there. There is no loopback exception because Section 1.5 allows `http` only for loopback redirect URIs, and [RFC 9728 Section 1.2](https://datatracker.ietf.org/doc/html/rfc9728#section-1.2) defines a resource identifier as an `https` URL.
 
 ## Backward Compatibility
 
