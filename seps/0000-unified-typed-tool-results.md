@@ -141,7 +141,7 @@ Including `resultSchema` on every call adds bytes to fixed-shape responses, but 
 
 ## Backward Compatibility
 
-This is a breaking change to both `tools/list` and `tools/call`. Following the same rollout model as Multi Round-Trip Requests ([SEP-2322](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2322-MRTR.md)), the adopting protocol revision replaces `content` and `structuredContent` outright rather than carrying both legacy and typed result shapes in the same version.
+This is a breaking change to both `tools/list` and `tools/call`. Following the same rollout model as Multi Round-Trip Requests ([SEP-2322](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2322-MRTR.md)), this transition relies solely on protocol-version negotiation with no interim deprecation revision. The adopting protocol revision replaces `content` and `structuredContent` outright rather than carrying both legacy and typed result shapes in the same version.
 
 Peers select between the legacy and typed contracts through MCP's existing protocol-version negotiation, including per-request `io.modelcontextprotocol/protocolVersion` metadata where applicable. Implementations that need backward compatibility support both the adopting revision and earlier revisions, keeping the legacy encoder and decoder active for older negotiated versions. Implementations MUST NOT infer support for typed results from an empty schema.
 
@@ -192,7 +192,6 @@ The WG summary proposes removing audience annotations, while its routing section
 
 ## Open Questions
 
-- Should an interim protocol revision mark `content` and `structuredContent` as deprecated before the adopting revision removes them, or should the adopting revision replace them directly via protocol-version negotiation as MRTR did?
 - Should MCP register the `urn:mcp:` namespace or switch to identifiers under an MCP-owned HTTPS domain before release?
 - How should hosts identify nested media when matching conditional branches disagree about a field's meaning?
 - Do string-only execution errors lose machine-readable retry information that callers need?
