@@ -42,7 +42,7 @@ Forks allow separate releases but need continuous rebasing, and extensions built
 
 The key words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, **MAY**, and **OPTIONAL** are to be interpreted as described in [BCP 14](https://www.rfc-editor.org/info/bcp14) when, and only when, they appear in all capitals.
 
-Requirements are stated for SDKs. They apply as written to Tier 1 SDKs; for other SDKs, each **MUST** and **MUST NOT** is a **SHOULD** and **SHOULD NOT**. They apply to protocol version `2026-07-28` and later. SDKs **MAY** offer the same extension points on earlier versions.
+These requirements apply to protocol version `2027-03-30` and later. They apply as written to Tier 1 SDKs. For other SDKs, read **MUST** as **SHOULD** and **MUST NOT** as **SHOULD NOT**. SDKs **MAY** offer the same extension points on earlier versions.
 
 The scope of this SEP is a set of requirements for SDKs to provide public API functionality that allows most protocol extensions to be implemented as independent packages. The exact API shape and language-specific design are left to SDK maintainers. Existing APIs, builder options, interfaces, or wrappers can satisfy these requirements; a new plugin framework is not required. Changes to protocol or extension specifications, new transports, and package loading are out of scope. Protocol and extension specifications continue to define message formats, capability negotiation, and method contracts. Transport-level behaviour, such as HTTP middleware, HTTP routes, and stdio launch configuration, is left to a separate follow-up SEP.
 
@@ -274,7 +274,7 @@ This SEP adds no wire fields or methods. Applications that enable no extensions 
 
 Some SDKs will need API changes, such as adding a checked registration path for extension methods. Existing handler-replacement APIs can remain. Maintainers choose the migration approach.
 
-As with other SEPs, the Tier 1 requirement and its conformance scenarios take effect with the first specification release after this SEP reaches Final, and the [tiering documentation](https://modelcontextprotocol.io/community/sdk-tiers) is updated accordingly. SDKs **MAY** implement earlier.
+The Tier 1 requirements and their conformance scenarios take effect with the first specification release that includes this SEP. To be included in the March 2027 release, this SEP must reach Final and be merged by [soft freeze](https://modelcontextprotocol.io/community/release-cycle#soft-freeze). The [tiering documentation](https://modelcontextprotocol.io/community/sdk-tiers) is updated accordingly. SDKs **MAY** implement earlier.
 
 ## Security Implications
 
