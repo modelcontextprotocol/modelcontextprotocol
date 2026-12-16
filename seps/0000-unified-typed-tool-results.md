@@ -21,7 +21,7 @@ On December 14, 2026, the Core Primitives Working Group approved the [problem st
 
 ## Specification
 
-These rules apply to a future protocol revision adopting this SEP. Method names, input parameters, JSON-RPC envelopes, and the existing version selection mechanism stay unchanged. The requirement keywords `MUST` and `SHOULD` follow BCP 14.
+These rules apply to a future protocol revision adopting this SEP. Method names, input parameters, JSON-RPC envelopes, and the existing version selection mechanism stay unchanged. The requirement keywords `MUST`, `MUST NOT`, `SHOULD`, and `MAY` follow BCP 14.
 
 ### Scope
 
@@ -31,10 +31,34 @@ Deprecated sampling is also excluded. The requirements below do not apply to too
 
 ### Discovery and completion
 
-1. Every `Tool` in `tools/list` MUST include an object-valued `outputSchema` using JSON Schema 2020-12. The root schema may describe any JSON value rather than only objects. Authors SHOULD declare the most specific stable shape available, using `{}` for genuinely dynamic data and `{"type": "null"}` for side-effect-only tools. `inputSchema` keeps its object root.
+1. Every `Tool` in `tools/list` MUST include an object-valued `outputSchema` using JSON Schema 2020-12. The root schema MAY describe any JSON value rather than only objects. Authors SHOULD declare the most specific stable shape available, using `{}` for genuinely dynamic data and `{"type": "null"}` for side-effect-only tools. `inputSchema` keeps its object root.
 2. Every terminal `CallToolResult` MUST include `result`, which can be any JSON value including `null`, and `resultSchema`, which MUST be a JSON Schema object. It MUST omit `content` and `structuredContent`. Omitting `isError` means `false`. Existing result metadata and discriminators remain unchanged. If a call pauses to request more input, this rule applies only to the final completed result.
-3. On success, `result` MUST validate against both the tool's advertised `outputSchema` and the response's `resultSchema`. For a fixed type, repeat the advertised schema inline or by reference. For a union, the server SHOULD narrow `resultSchema` to the selected branch when unambiguous. For dynamic data, `resultSchema` may narrow to the actual shape or remain `{}`. This check is instance validation only, with no general schema-subtyping or containment test.
+3. On success, `result` MUST validate against both the tool's advertised `outputSchema` and the response's `resultSchema`. For a fixed type, repeat the advertised schema inline or by reference. For a union, the server SHOULD narrow `resultSchema` to the selected branch when unambiguous. For dynamic data, `resultSchema` MAY narrow to the actual shape or remain `{}`. This check is instance validation only, with no general schema-subtyping or containment test.
 4. On execution failure, including rejected tool arguments or business-rule errors, the server MUST return `isError: true`, a string error message in `result`, and `resultSchema` set to `{"type": "string"}`. Calling an unknown tool MUST return JSON-RPC error `-32602`. Transport, authentication, and other protocol errors continue to use their existing channels.
+
+### Schema changes
+
+In the protocol TypeScript schema, `Tool.outputSchema` becomes required, `CallToolResult` replaces `content` and `structuredContent` with `result` and `resultSchema`, and deprecated `CreateMessageRequestParams.tools` switches to `SamplingTool` so sampling keeps `outputSchema` optional:
+
+```ts
+export interface Tool extends BaseMetadata, Icons {
+  description?: string;
+  inputSchema: { $schema?: string; type: "object"; [key: string]: unknown };
+  outputSchema: { $schema?: string; [key: string]: unknown };
+  annotations?: ToolAnnotations;
+  _meta?: MetaObject;
+}
+
+export interface CallToolResult extends Result {
+  result: unknown;
+  resultSchema: { $schema?: string; [key: string]: unknown };
+  isError?: boolean;
+}
+
+export interface SamplingTool extends Omit<Tool, "outputSchema"> {
+  outputSchema?: { $schema?: string; [key: string]: unknown };
+}
+```
 
 Here is an example `tools/list` entry for a dynamic SQL tool, followed by a `tools/call` response that returns no rows:
 
@@ -84,9 +108,9 @@ If the caller passes invalid arguments, the same tool returns an execution error
 
 ### Validation and references
 
-Clients MUST reject malformed terminal envelopes and validate successful `result` values against both the call's pinned discovery `outputSchema` and its runtime `resultSchema` before delivering the value. On execution errors, clients MUST verify the string error shape and skip validating against `outputSchema`. If the client does not yet have a tool's definition, it must fetch it before invoking the tool, then pin that snapshot across pagination, requests for more input, and `tools/list` updates. Clients should invalidate generated stubs when a tool's schema changes, and must never automatically retry a side-effecting call to recover from a validation failure.
+Clients MUST reject malformed terminal envelopes and validate successful `result` values against both the call's pinned discovery `outputSchema` and its runtime `resultSchema` before delivering the value. On execution errors, clients MUST verify the string error shape and skip validating against `outputSchema`. If the client does not yet have a tool's definition, it MUST fetch it before invoking the tool, then pin that snapshot across pagination, requests for more input, and `tools/list` updates. Clients SHOULD invalidate generated stubs when a tool's schema changes, and MUST NOT automatically retry a side-effecting call to recover from a validation failure.
 
-Validators MUST resolve all `$ref` targets offline and reject unresolved references. Every validator preloads an immutable registry of five built-in identifiers from the active protocol revision for use in input, output, and runtime schemas:
+Validators MUST resolve all `$ref` targets offline and reject unresolved references. Every validator MUST preload an immutable registry of five built-in identifiers from the active protocol revision for use in input, output, and runtime schemas:
 
 - `urn:mcp:image` and `urn:mcp:audio` resolve to `ImageContent` and `AudioContent`.
 - `urn:mcp:resource-link` and `urn:mcp:embedded-resource` resolve to `ResourceLink` and `EmbeddedResource`.
@@ -94,11 +118,11 @@ Validators MUST resolve all `$ref` targets offline and reject unresolved referen
 
 For mixed results, use `{"type": "array", "items": {"$ref": "urn:mcp:content-block"}}`. A runtime tuple can narrow that with `prefixItems`, a matching `minItems`, and `items: false`; for an empty tuple, use `maxItems: 0`.
 
-A tool's absolute `outputSchema` `$id` is scoped to that tool's own invocations. For example, if a tool declares `"$id": "urn:example:report"`, its runtime `resultSchema` can reference `{"$ref": "urn:example:report#/$defs/Rows"}`. A bare `{"$ref": "#"}` refers to `resultSchema` itself and cannot be used as a shortcut to `outputSchema`. Repeating an identical schema inline is allowed, and validators MUST reject conflicting `$id` bindings.
+A tool's absolute `outputSchema` `$id` is scoped to that tool's own invocations. For example, if a tool declares `"$id": "urn:example:report"`, its runtime `resultSchema` can reference `{"$ref": "urn:example:report#/$defs/Rows"}`. If a tool's `outputSchema` does not declare an absolute `$id`, `resultSchema` has no address to reference and MUST repeat the schema inline instead. A bare `{"$ref": "#"}` refers to `resultSchema` itself and MUST NOT be used as a shortcut to `outputSchema`. Repeating an identical schema inline is allowed, and validators MUST reject conflicting `$id` bindings.
 
 ### Delivery
 
-Tool results no longer carry an `audience` annotation. Hosts MUST keep `_meta` out of model context and program return values, and MUST ignore audience hints for tool routing. Resource and prompt annotations are unaffected. Domain fields belong in `result`, while presentation-only widget state belongs in `_meta["io.modelcontextprotocol/ui"]`. MCP Apps hosts can deliver both to an authorized iframe; the internal format of that UI metadata remains defined by MCP Apps.
+Tool results no longer carry an `audience` annotation. Hosts MUST keep `_meta` out of model context and program return values, and MUST ignore audience hints for tool routing. Resource and prompt annotations are unaffected. Domain fields belong in `result`, while presentation-only widget state belongs in `_meta["io.modelcontextprotocol/ui"]`. MCP Apps hosts MAY deliver both to an authorized iframe; the internal format of that UI metadata remains defined by MCP Apps.
 
 Delivery depends on the host environment:
 
@@ -107,7 +131,7 @@ Delivery depends on the host environment:
 
 In both environments, hosts resolve resource links through the originating server and keep protocol errors in the host rather than passing them into tool output.
 
-Stub generators derive static types from discovery schemas. They map primitives to native types, required and optional properties to record fields, arrays to lists, fixed-prefix arrays to tuples, and `anyOf`/`oneOf` alternatives to unions. When a conditional or recursive schema cannot be represented statically, generators fall back to TypeScript `unknown` or Python `Any`, while runtime validation still enforces the full schema. SDKs can also offer an opt-in raw helper that returns `result` and `resultSchema` together.
+Stub generators derive static types from discovery schemas. They map primitives to native types, required and optional properties to record fields, arrays to lists, fixed-prefix arrays to tuples, and `anyOf`/`oneOf` alternatives to unions. When a conditional or recursive schema cannot be represented statically, generators fall back to TypeScript `unknown` or Python `Any`, while runtime validation still enforces the full schema. SDKs MAY also offer an opt-in raw helper that returns `result` and `resultSchema` together.
 
 ## Rationale
 
@@ -117,15 +141,17 @@ Including `resultSchema` on every call adds bytes to fixed-shape responses, but 
 
 ## Backward Compatibility
 
-This proposal breaks both `tools/list` and `tools/call`. Implementations roll it out by protocol revision, keeping the legacy encoder and decoder active for older peers, and must not infer support from an empty schema.
+This is a breaking change to both `tools/list` and `tools/call`. Following the same rollout model as Multi Round-Trip Requests ([SEP-2322](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2322-MRTR.md)), the adopting protocol revision replaces `content` and `structuredContent` outright rather than carrying both legacy and typed result shapes in the same version.
 
-When migrating an existing tool, servers should move any private UI state out of the result before exposing domain fields. From there, a tool can promote reviewed domain fields from `structuredContent`, unwrap a single text block into a plain string, or return a mixed `urn:mcp:content-block` array. Execution failures flatten to safe error strings. Legacy adapters that lack a usable schema can either expose an unknown value with a documented conversion or decline PTC.
+Peers select between the legacy and typed contracts through MCP's existing protocol-version negotiation, including per-request `io.modelcontextprotocol/protocolVersion` metadata where applicable. Implementations that need backward compatibility support both the adopting revision and earlier revisions, keeping the legacy encoder and decoder active for older negotiated versions. Implementations MUST NOT infer support for typed results from an empty schema.
 
-Existing sampling implementations keep their current tool definitions and `ToolResultContent` format. Because `sampling/createMessage` currently reuses the `Tool` type, schema generators need to keep `outputSchema` optional for sampling while making it required in `tools/list`.
+When migrating an existing tool to the new revision, servers SHOULD move any private UI state out of the result before exposing domain fields. From there, a tool can promote reviewed domain fields from `structuredContent`, unwrap a single text block into a plain string, or return a mixed `urn:mcp:content-block` array. Execution failures flatten to safe error strings. Legacy adapters that lack a usable schema can either expose an unknown value with a documented conversion or decline PTC.
+
+Existing sampling implementations keep their current tool definitions and `ToolResultContent` format. Because `sampling/createMessage` previously reused the `Tool` type, the schema introduces `SamplingTool` so `outputSchema` stays optional for sampling while becoming required in `tools/list`.
 
 ## Security Implications
 
-Clients and hosts must treat both schemas and tool results as untrusted input. Validators should bound schema compilation, recursion depth, regular expression evaluation, media size, and decoded byte counts, and block both network lookups and attempts to shadow the built-in URN registry. Caches need to be scoped to server identity, authorization context, protocol revision, and tool definition. Hosts should validate results before rendering, keep secrets out of error strings, and never treat a schema match as authority to open a URI, execute text, or invoke another tool.
+Clients and hosts MUST treat both schemas and tool results as untrusted input. Validators SHOULD bound schema compilation, recursion depth, regular expression evaluation, media size, and decoded byte counts, and MUST block both network lookups and attempts to shadow the built-in URN registry. Implementations MUST scope caches to server identity, authorization context, protocol revision, and tool definition. Hosts MUST validate results before rendering, SHOULD keep secrets out of error strings, and MUST NOT treat a schema match as authority to open a URI, execute text, or invoke another tool.
 
 ## Reference Implementation
 
@@ -146,7 +172,7 @@ The WG design allows full JSON Schema 2020-12 but types both schema fields as ob
 
 ### Which protocol messages change?
 
-The WG design replaces both legacy result fields without specifying a rollout mechanism. This draft gates the new envelope on protocol revision so older peers continue to receive the existing shape. Because a tool can request more input before finishing, only the completed result carries the typed value. The [task question from WG review](https://github.com/modelcontextprotocol/core-primitives-wg/pull/3#discussion_r4831887089), including how to describe an eventual return type, is deferred in full.
+The WG design replaces both legacy result fields without specifying a rollout mechanism. This draft gates the new envelope on protocol-version negotiation, following MRTR ([SEP-2322](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2322-MRTR.md)), so older peers continue to receive the existing shape. Because a tool can request more input before finishing, only the completed result carries the typed value. The [task question from WG review](https://github.com/modelcontextprotocol/core-primitives-wg/pull/3#discussion_r4831887089), including how to describe an eventual return type, is deferred in full.
 
 ### Does the runtime schema enable sampling replay?
 
@@ -166,7 +192,7 @@ The WG summary proposes removing audience annotations, while its routing section
 
 ## Open Questions
 
-- What deprecation window is needed before the new revision can drop the legacy result fields?
+- Should an interim protocol revision mark `content` and `structuredContent` as deprecated before the adopting revision removes them, or should the adopting revision replace them directly via protocol-version negotiation as MRTR did?
 - Should MCP register the `urn:mcp:` namespace or switch to identifiers under an MCP-owned HTTPS domain before release?
 - How should hosts identify nested media when matching conditional branches disagree about a field's meaning?
 - Do string-only execution errors lose machine-readable retry information that callers need?
