@@ -1477,6 +1477,9 @@ export interface Resource extends BaseMetadata, Icons {
 /**
  * A template description for resources available on the server.
  *
+ * @example File resource template with annotations
+ * {@includeCode ./examples/ResourceTemplate/file-resource-template-with-annotations.json}
+ *
  * @category `resources/templates/list`
  */
 export interface ResourceTemplate extends BaseMetadata, Icons {
@@ -1654,6 +1657,9 @@ export interface GetPromptResultResponse extends JSONRPCResultResponse {
 
 /**
  * A prompt or prompt template that the server offers.
+ *
+ * @example Code review prompt with arguments
+ * {@includeCode ./examples/Prompt/code-review-prompt-with-arguments.json}
  *
  * @category `prompts/list`
  */
@@ -1910,6 +1916,12 @@ export interface ToolListChangedNotification extends JSONRPCNotification {
  *
  * Clients should never make tool use decisions based on `ToolAnnotations`
  * received from untrusted servers.
+ *
+ * @example Read-only tool
+ * {@includeCode ./examples/ToolAnnotations/read-only-tool.json}
+ *
+ * @example Destructive, idempotent tool
+ * {@includeCode ./examples/ToolAnnotations/destructive-idempotent-tool.json}
  *
  * @category `tools/list`
  */
