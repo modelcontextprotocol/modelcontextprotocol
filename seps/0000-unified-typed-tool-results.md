@@ -200,9 +200,13 @@ The WG design assigns an unknown tool to JSON-RPC error `-32602`, whereas the ex
 
 The WG design proposes five offline `urn:mcp:*` identifiers and describes the text branch of a mixed array as either a string or legacy `TextContent`. This draft accepts both to ease incremental migration, and keeps the five identifiers in an immutable, revision-specific registry for the prototype. Formal URN namespace registration remains an open release question.
 
-### Scope of audience removal
+### Where does the restriction on `annotations.audience` apply?
 
-The invocation mode and host policy determine where tool results go. When validating tool results, the built-in schemas exclude `annotations.audience` even when a block is nested in an object or array. This rule applies to MCP annotations only. A domain record can still have a field named `audience`. Standalone resource and prompt operations are unchanged.
+The host decides who receives a tool result based on how the tool was called and the host’s policies. Neither the result itself nor any MCP content block inside it can carry `annotations.audience`.
+
+For example, a book search tool can return a list of books. Each book can have an `audience` field describing its intended readers, such as `"young adults"`. That field has no effect on delivery. If a book also includes an MCP image block for its cover, the built-in schema rejects `annotations.audience` on that block, even though it is nested inside a book in the list.
+
+Standalone resource and prompt operations keep their existing annotation rules.
 
 ## Open Questions
 
