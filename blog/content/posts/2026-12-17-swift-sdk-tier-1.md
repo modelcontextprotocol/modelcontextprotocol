@@ -82,7 +82,7 @@ replaced it in March of 2025. The SDK doesn't validate tool arguments against yo
 
 The Swift SDK began as a community-led project that [Mattt](https://github.com/mattt) started
 in February of 2025, and its maintainers carried it to version 0.12. This October,
-a group of us at Apple joined as maintainers and took on the work of getting it to 1.0 and Tier 1.
+those of us at Apple joined as maintainers and took on the work of getting it to 1.0 and Tier 1.
 We built on their code, a lot of which is still in the SDK today, and wrote most of what's new in
 this release. Here's what we focused on:
 
