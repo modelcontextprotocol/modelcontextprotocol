@@ -148,9 +148,12 @@ Including `resultSchema` on every call adds bytes to fixed-shape responses, but 
 
 ## Backward Compatibility
 
-This is a breaking change to both `tools/list` and `tools/call`. Following the same rollout model as Multi Round-Trip Requests ([SEP-2322](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2322-MRTR.md)), this transition relies solely on protocol-version negotiation with no interim deprecation revision. The adopting protocol revision replaces `content` and `structuredContent` outright rather than carrying both legacy and typed result shapes in the same version.
+This is a breaking change to `tools/list` and `tools/call`. Following the [multiple-version support model in SEP-2575 (Stateless MCP)](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2575-stateless-mcp.md#supporting-multiple-versions), the negotiated protocol revision determines which tool definitions and results peers send and accept. For stateless requests, the client identifies the revision in `io.modelcontextprotocol/protocolVersion` metadata. Implementations MUST NOT infer support for typed results from an empty schema.
 
-Peers select between the legacy and typed contracts through MCP's existing protocol-version negotiation, including per-request `io.modelcontextprotocol/protocolVersion` metadata where applicable. Implementations that need backward compatibility support both the adopting revision and earlier revisions, keeping the legacy encoder and decoder active for older negotiated versions. Implementations MUST NOT infer support for typed results from an empty schema.
+SDKs should retain support for legacy tool definitions and results for as long as they support the corresponding protocol revisions. An SDK supporting both generations selects the encoder, decoder, and validation rules for the negotiated revision.
+
+- **Earlier revisions.** `tools/list` keeps `outputSchema` optional. Completed `tools/call` responses use `content` and, where supported, optional `structuredContent`.
+- **Adopting revision.** `tools/list` requires `outputSchema`. Completed `tools/call` responses require `result` and `resultSchema`. Legacy and mixed responses are invalid in this revision.
 
 When migrating an existing tool to the new revision, servers SHOULD move any private UI state out of the result before exposing domain fields. From there, a tool can promote reviewed domain fields from `structuredContent`, unwrap a single text block into a plain string, or return a mixed `urn:mcp:content-block` array. Execution failures flatten to safe error strings. Legacy adapters that lack a usable schema can either expose an unknown value with a documented conversion or decline PTC.
 
@@ -179,7 +182,7 @@ The WG design allows full JSON Schema 2020-12 but types both schema fields as ob
 
 ### Which protocol messages change?
 
-The WG design replaces both legacy result fields without specifying a rollout mechanism. This draft gates the new envelope on protocol-version negotiation, following MRTR ([SEP-2322](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2322-MRTR.md)), so older peers continue to receive the existing shape. Because a tool can request more input before finishing, only the completed result carries the typed value. The [task question from WG review](https://github.com/modelcontextprotocol/core-primitives-wg/pull/3#discussion_r4831887089), including how to describe an eventual return type, is deferred in full.
+The WG design replaces both legacy result fields without specifying a rollout mechanism. The [version-based transition](#backward-compatibility) lets one SDK serve peers on different revisions while keeping a single result format per revision. Because a tool can request more input before finishing, only the completed result carries the typed value. The [task question from WG review](https://github.com/modelcontextprotocol/core-primitives-wg/pull/3#discussion_r4831887089), including how to describe an eventual return type, is deferred in full.
 
 ### Does the runtime schema enable sampling replay?
 
@@ -199,6 +202,7 @@ The invocation mode and host policy determine where tool results go. When valida
 
 ## Open Questions
 
+- Does [SEP-2596 (Feature Lifecycle and Deprecation)](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2596-spec-feature-lifecycle-and-deprecation.md) require a deprecation window before a new revision can replace `content` and `structuredContent`, given that SDKs continue to support those fields for earlier revisions?
 - Should servers be allowed to omit `resultSchema` when it adds no information? On success, omission could mean “use the saved `outputSchema`.” On execution failure, `isError: true` could imply the string schema. This would save bytes for fixed results but require clients to infer the schema from context. The current draft requires `resultSchema` in both cases.
 - Should MCP register the `urn:mcp:` namespace or switch to identifiers under an MCP-owned HTTPS domain before release?
 - How should hosts identify nested media when matching conditional branches disagree about a field's meaning?
