@@ -35,7 +35,7 @@ feature of the spec that isn't experimental and has a 100% pass rate in our conf
 also means that we'll support each new spec version by the day it's released. If you report an issue,
 we'll look at it within two business days, and the team will fix critical bugs within a week.
 
-Reaching Tier 1 coincides with [the SDK's 1.0 release](https://www.swift.org/blog/swift-sdk-for-mcp-reaches-1.0/),
+Reaching Tier 1 coincides with [the SDK's 1.0 release](https://www.swift.org/blog/swift-sdk-for-mcp-reaches-1.0/).
 
 The SDK is open source, maintained in collaboration with Apple, and runs on Linux and all of
 Apple's platforms, including macOS, iOS, iPadOS, tvOS, watchOS, and visionOS.
