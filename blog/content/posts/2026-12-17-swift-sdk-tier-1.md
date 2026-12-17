@@ -1,8 +1,7 @@
 ---
 title: The Official Swift SDK for MCP Reaches Tier 1
-date: "2026-12-16T09:00:00+00:00"
+date: "2026-12-17T09:00:00+00:00"
 publishDate: "2026-12-17T09:00:00+00:00"
-draft: true
 slug: swift-sdk-tier-1
 description: The official Swift SDK for the Model Context Protocol is now a Tier 1 SDK under the MCP SDK tiering system, with full support for the 2026-07-28 MCP specification and a 100% conformance pass rate across both scored spec versions.
 author:
@@ -16,7 +15,16 @@ tags:
   - sdk
   - release
   - swift
+images:
+  - /posts/images/swift-sdk-tier-1/social-card.png
 ---
+
+<video autoplay loop muted playsinline width="1600" height="1000" poster="/posts/images/swift-sdk-tier-1/swift-island-poster.jpg" style="max-width: 100%; height: auto" aria-label="Animation of a small floating island. A creek runs from a snowy mountain over three waterfalls into a clear pond, past a log cabin with the MCP logo on its gable and a log fence. Clouds drift past the mountain and the trees sway in the wind. Six orange swifts take off from the cabin roof and fly a wide circle around the island. One of them passes close to the viewer. Then they all land on the roof again. At the top right are the words Model Context Protocol and Swift SDK.">
+  <source media="(prefers-reduced-motion: no-preference)" src="/posts/images/swift-sdk-tier-1/swift-island-av1.mp4" type='video/mp4; codecs="av01.0.09M.10"'>
+  <source media="(prefers-reduced-motion: no-preference)" src="/posts/images/swift-sdk-tier-1/swift-island.mp4" type='video/mp4; codecs="avc1.64002A"'>
+  <source src="/posts/images/swift-sdk-tier-1/swift-island-still.mp4" type="video/mp4">
+  <img src="/posts/images/swift-sdk-tier-1/swift-island-poster.jpg" width="1600" height="1000" loading="lazy" style="max-width: 100%; height: auto" alt="Animation of a small floating island. A creek runs from a snowy mountain over three waterfalls into a clear pond, past a log cabin with the MCP logo on its gable and a log fence. Clouds drift past the mountain and the trees sway in the wind. Six orange swifts take off from the cabin roof and fly a wide circle around the island. One of them passes close to the viewer. Then they all land on the roof again. At the top right are the words Model Context Protocol and Swift SDK.">
+</video>
 
 [The Swift SDK for MCP](https://github.com/modelcontextprotocol/swift-sdk) is now
 [a Tier 1 SDK](https://modelcontextprotocol.io/community/sdk-tiers), as defined in our SDK tiering
@@ -138,15 +146,9 @@ try await server.start(transport: StdioTransport())
 try await server.waitUntilFinished()
 ```
 
-If you are moving from a 0.x release, you will need to make some minor changes to your code.
+If you are moving from a 0.x release, you'll need to change your code.
 The [migration guide](https://github.com/modelcontextprotocol/swift-sdk/blob/main/docs/migration.md)
 lists every change since 0.12.1. If you support systems older than macOS 15 or iOS 18, you will have to stay on 0.12.
-
-## What's next
-
-Upcoming work includes the MCP Events extension, the View-Host bridge of MCP Apps, and checks for
-the revision of Beta extensions that a peer declares. [The roadmap](https://github.com/modelcontextprotocol/swift-sdk/blob/main/ROADMAP.md#planned)
-tracks these and what remains for each.
 
 ## Give us your feedback
 
@@ -160,7 +162,7 @@ is a good place to start.
 The Swift SDK for MCP is maintained by [Jean-Matthieu Schaffhauser](https://github.com/jeanmatthieu),
 [Andrey Velichkevich](https://github.com/andreyvelich), [Varun Kumar](https://github.com/varun06),
 [Can Arik](https://github.com/canarik), and [Akhil Choran Balan](https://github.com/akhilcb),
-together with the broader MCP community. Huge shout out to everyone who made this release possible!
+together with the broader MCP community. Huge shout-out to everyone who made this release possible!
 
 Special thanks to [Mattt](https://github.com/mattt), who started the project in February of 2025,
 and to [Ehsan Azish](https://github.com/EhsanAzish80) for his great contributions to the 1.0 release.
