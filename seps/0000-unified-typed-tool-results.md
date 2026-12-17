@@ -182,7 +182,11 @@ The WG design allows full JSON Schema 2020-12 but types both schema fields as ob
 
 ### Which protocol messages change?
 
-The WG design replaces both legacy result fields without specifying a rollout mechanism. The [version-based transition](#backward-compatibility) lets one SDK serve peers on different revisions while keeping a single result format per revision. Because a tool can request more input before finishing, only the completed result carries the typed value. The [task question from WG review](https://github.com/modelcontextprotocol/core-primitives-wg/pull/3#discussion_r4831887089), including how to describe an eventual return type, is deferred in full.
+The WG design replaces both legacy result fields without specifying a rollout mechanism. The [version-based transition](#backward-compatibility) lets one SDK serve peers on different revisions while keeping a single result format per revision.
+
+Under [Multi Round-Trip Requests (SEP-2322)](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2322-MRTR.md#ephemeral-tool-workflow), a server can return `resultType: "input_required"` to request more input before completing a tool call. Only the completed `CallToolResult` carries `result` and `resultSchema`.
+
+The [task question from WG review](https://github.com/modelcontextprotocol/core-primitives-wg/pull/3#discussion_r4831887089), including how to describe an eventual return type, is deferred in full.
 
 ### Does the runtime schema enable sampling replay?
 
