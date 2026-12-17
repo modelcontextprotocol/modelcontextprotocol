@@ -129,7 +129,7 @@ A tool's absolute `outputSchema` `$id` is scoped to that tool's own invocations.
 
 ### Delivery
 
-Tool results no longer carry an `audience` annotation. Hosts MUST keep `_meta` out of model context and program return values, and MUST ignore audience hints for tool routing. Resource and prompt annotations are unaffected. Domain fields belong in `result`, while presentation-only widget state belongs in `_meta["io.modelcontextprotocol/ui"]`. MCP Apps hosts MAY deliver both to an authorized iframe; the internal format of that UI metadata remains defined by MCP Apps.
+Tool results MUST omit `annotations.audience`. This applies to the result envelope and to MCP content blocks anywhere in the returned value, including resource links and embedded resources. Hosts MUST keep `_meta` out of model context and program return values. Domain fields belong in `result`, while presentation-only widget state belongs in `_meta["io.modelcontextprotocol/ui"]`. MCP Apps hosts deliver the result and any UI metadata to an authorized iframe via the `ui/notifications/tool-result` notification defined by the [MCP Apps specification (`ext-apps`)](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/draft/apps.mdx). The extension governs when hosts send the notification and how they structure UI metadata.
 
 Delivery depends on the host environment:
 
@@ -193,9 +193,9 @@ The WG design assigns an unknown tool to JSON-RPC error `-32602`, whereas the ex
 
 The WG design proposes five offline `urn:mcp:*` identifiers and describes the text branch of a mixed array as either a string or legacy `TextContent`. This draft accepts both to ease incremental migration, and keeps the five identifiers in an immutable, revision-specific registry for the prototype. Formal URN namespace registration remains an open release question.
 
-### Where does audience removal apply?
+### Scope of audience removal
 
-The WG summary proposes removing audience annotations, while its routing section focuses specifically on tool results. This draft limits the change to tool-result routing and leaves prompt and resource annotations intact. UI-only state stays in MCP Apps metadata, outside both the program return value and model context.
+The invocation mode and host policy determine where tool results go. When validating tool results, the built-in schemas exclude `annotations.audience` even when a block is nested in an object or array. This rule applies to MCP annotations only. A domain record can still have a field named `audience`. Standalone resource and prompt operations are unchanged.
 
 ## Open Questions
 
