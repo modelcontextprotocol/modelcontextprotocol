@@ -33,7 +33,10 @@ Deprecated sampling is also excluded. The requirements below do not apply to too
 
 1. Every `Tool` in `tools/list` MUST include an object-valued `outputSchema` using JSON Schema 2020-12. The root schema MAY describe any JSON value rather than only objects. Authors SHOULD declare the most specific stable shape available, using `{}` for genuinely dynamic data and `{"type": "null"}` for side-effect-only tools. `inputSchema` keeps its object root.
 2. Every terminal `CallToolResult` MUST include `result`, which can be any JSON value including `null`, and `resultSchema`, which MUST be a JSON Schema object. It MUST omit `content` and `structuredContent`. Omitting `isError` means `false`. Existing result metadata and discriminators remain unchanged. If a call pauses to request more input, this rule applies only to the final completed result.
-3. On success, `result` MUST validate against both the tool's advertised `outputSchema` and the response's `resultSchema`. For a fixed type, repeat the advertised schema inline or by reference. For a union, the server SHOULD narrow `resultSchema` to the selected branch when unambiguous. For dynamic data, `resultSchema` MAY narrow to the actual shape or remain `{}`. This check is instance validation only, with no general schema-subtyping or containment test.
+3. `outputSchema` describes the values the tool can return on success. `resultSchema` describes the value returned by this call. A successful `result` MUST satisfy both schemas.
+   - **Fixed type.** Repeat `outputSchema` inline or reference it by its absolute `$id`.
+   - **Union.** If exactly one branch matches the value, the server SHOULD use that branch as `resultSchema`. If several `anyOf` branches match, the server can keep the union.
+   - **Dynamic data.** When `outputSchema` is `{}`, the server MAY supply a more specific `resultSchema` or repeat `{}`. For example, a query can describe its columns even when it returns no rows.
 4. On execution failure, including rejected tool arguments or business-rule errors, the server MUST return `isError: true`, a string error message in `result`, and `resultSchema` set to `{"type": "string"}`. Calling an unknown tool MUST return JSON-RPC error `-32602`. Transport, authentication, and other protocol errors continue to use their existing channels.
 
 ### Schema changes
@@ -108,7 +111,11 @@ If the caller passes invalid arguments, the same tool returns an execution error
 
 ### Validation and references
 
-Clients MUST reject malformed terminal envelopes and validate successful `result` values against both the call's pinned discovery `outputSchema` and its runtime `resultSchema` before delivering the value. On execution errors, clients MUST verify the string error shape and skip validating against `outputSchema`. If the client does not yet have a tool's definition, it MUST fetch it before invoking the tool, then pin that snapshot across pagination, requests for more input, and `tools/list` updates. Clients SHOULD invalidate generated stubs when a tool's schema changes, and MUST NOT automatically retry a side-effecting call to recover from a validation failure.
+Clients MUST reject malformed terminal envelopes. Before delivering a successful result, clients MUST validate the returned value against both the `outputSchema` saved for this call and the response's `resultSchema`. When both resolve to the same schema, one validation suffices. Clients do not need to prove that every value allowed by `resultSchema` would also satisfy `outputSchema`.
+
+On execution errors, clients MUST verify the string error shape and skip validating against `outputSchema`.
+
+If the client does not yet have a tool's definition, it MUST fetch it before invoking the tool, then pin that snapshot across pagination, requests for more input, and `tools/list` updates. Clients SHOULD invalidate generated stubs when a tool's schema changes, and MUST NOT automatically retry a side-effecting call to recover from a validation failure.
 
 Validators MUST resolve all `$ref` targets offline and reject unresolved references. Every validator MUST preload an immutable registry of five built-in identifiers from the active protocol revision for use in input, output, and runtime schemas:
 
@@ -192,6 +199,7 @@ The WG summary proposes removing audience annotations, while its routing section
 
 ## Open Questions
 
+- Should servers be allowed to omit `resultSchema` when it adds no information? On success, omission could mean “use the saved `outputSchema`.” On execution failure, `isError: true` could imply the string schema. This would save bytes for fixed results but require clients to infer the schema from context. The current draft requires `resultSchema` in both cases.
 - Should MCP register the `urn:mcp:` namespace or switch to identifiers under an MCP-owned HTTPS domain before release?
 - How should hosts identify nested media when matching conditional branches disagree about a field's meaning?
 - Do string-only execution errors lose machine-readable retry information that callers need?
