@@ -96,7 +96,7 @@ this release. Here's what we focused on:
 - **Support and stability.** The SDK follows [semantic versioning](https://github.com/modelcontextprotocol/swift-sdk/blob/main/VERSIONING.md),
   and CI compares the public API with the latest release, so we don't break your code by accident.
 - **Platforms.** The SDK also builds for Mac Catalyst, and on Linux you can build static binaries with the
-  [Static Linux SDK](https://www.swift.org/documentation/articles/static-linux-getting-started.html). There's no Windows support for now.
+  [Static Linux SDK](https://www.swift.org/documentation/articles/static-linux-getting-started.html). Windows support isn't available yet.
 
 Next, we're planning to add the [Events extension](https://modelcontextprotocol.io/extensions/events/overview),
 so agents can react to things like a new email or a push to a repo, and the View-Host bridge,
