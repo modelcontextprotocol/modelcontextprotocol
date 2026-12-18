@@ -9,7 +9,7 @@ You'll find the specification, these docs and Specification Enhancement Proposal
 
 To build with MCP, start with the [server](/docs/develop/build-server) and [client](/docs/develop/build-client) guides, the [SDK list](/docs/sdk) or the [MCP Registry](/registry/about).
 
-If you want to invest some time in our discussions, the protocol work is organized in [working groups and interest groups](/community/working-interest-groups). Their meetings are open to anyone and are listed on [meet.modelcontextprotocol.io](https://meet.modelcontextprotocol.io/). [Meetings and channels](/community/working-interest-groups#meetings-and-channels) sets out how a meeting is announced and minuted. No invitation or role is needed to attend or speak at a meeting, to comment on a pull request, or to open an issue or a discussion.
+If you want to invest some time in our discussions, the protocol work is organized in [working groups and interest groups](/community/working-interest-groups). Their meetings are open to anyone and are listed on [meet.modelcontextprotocol.io](https://meet.modelcontextprotocol.io/). [Meetings and channels](/community/working-interest-groups#meetings-and-channels) sets out how a meeting is announced and minuted. No invitation or role is needed to attend or speak at a meeting, to comment on a pull request, or to open an issue.
 
 These same working groups and interest groups are represented in the Discord space.
 
@@ -25,7 +25,7 @@ Contributors talk about the protocol on [Discord](/community/communication#disco
 
 Pick the [working group](/community/working-interest-groups#current-groups) or Discord channel that covers your area. If none fits, use `#general`.
 
-The specification repository also labels issues [`good first issue`](https://github.com/modelcontextprotocol/modelcontextprotocol/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and `help wanted` when they are sized for a first change.
+To find work in the specification repository, read its [open issues](https://github.com/modelcontextprotocol/modelcontextprotocol/issues) or ask in the group's channel what needs doing.
 
 The sections below cover each kind of change.
 
@@ -49,22 +49,24 @@ Please don't post usage questions in the repositories. We stopped taking them th
 
 ## Change the specification or docs
 
-You need write access to open a pull request on the specification repository. We prefer you begin with an issue and follow the steps for a bug below.
+Only members of the `modelcontextprotocol` GitHub organization can open pull requests on the specification repository. Membership comes from being active on issues or in working groups and interest groups. The [Member](/community/contributor-ladder#member) role on the contributor ladder lists the requirements and who sponsors a new member.
+
+Members follow [CONTRIBUTING.md](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/CONTRIBUTING.md#submitting-changes). Everyone else uses the steps below. For a small fix such as a typo, a broken link or a small specification bug, the first step is enough.
 
 <Steps>
 <Step title="Raise the change">
 
-Report a bug in an issue. Raise anything else in your group's channel or `#general`.
+Open an issue with the [Report a bug](https://github.com/modelcontextprotocol/modelcontextprotocol/issues/new?template=bug_report.yml) form and describe the fix. Raise anything else in the relevant working group's channel or `#general`. A member or maintainer can pick it up from there.
 
 </Step>
 <Step title="Push a branch">
 
-Push to a fork, or to a working group repository you can write to. Specification fixes go in `draft/`. Keep each change to one concern. [CONTRIBUTING.md](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/CONTRIBUTING.md) covers setup and checks.
+To supply the change itself, push to a fork, or to a working group repository you can write to. Fixes to the specification go in `docs/specification/draft/` and fixes to the versioned guides in `docs/docs/draft/`. The dated folders hold released versions. Keep each change to one concern. [CONTRIBUTING.md](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/CONTRIBUTING.md) covers setup and checks.
 
 </Step>
 <Step title="Ask for a pull request">
 
-Link the branch in that issue or channel and ask a maintainer to open a pull request that credits you.
+Link the branch in that issue or channel and ask a member or maintainer to open a pull request that credits you.
 
 </Step>
 </Steps>
@@ -99,25 +101,27 @@ The [SDK list](/docs/sdk) shows each SDK's [tier](/community/sdk-tiers), which s
 
 Protocol changes go through a [SEP](/community/sep-guidelines). Bug fixes and clarifications [do not need one](/community/sep-guidelines#when-you-need-a-sep).
 
+A SEP needs a [sponsor](/community/sep-guidelines#sponsors): a working group or the Core Maintainers.
+
 <Steps>
-<Step title="Discuss the idea">
+<Step title="Check the roadmap">
 
-Raise it in your group's channel. The SEP pull request [must link to that discussion](/community/sep-guidelines#before-you-write).
-
-</Step>
-<Step title="Build a prototype">
-
-See [Prototype Requirements](/community/sep-guidelines#prototype-requirements). Consider shipping the idea as an [extension](/extensions/overview) where its shape allows.
+See whether the idea fits the current focus on the [roadmap](/development/roadmap). SEPs within its priority areas get [expedited review](/development/roadmap#sep-prioritization).
 
 </Step>
-<Step title="Find a sponsor">
+<Step title="Bring it to a working group">
 
-See [Sponsors](/community/sep-guidelines#sponsors).
+Raise the idea with the [working group](/community/working-interest-groups#current-groups) that covers the area, in its channel or at a meeting. If the area belongs to an interest group, that interest group can start a working group through the [forming a group](/community/working-interest-groups#forming-a-group) process, and that working group sponsors the SEP. The SEP pull request [must link to that discussion](/community/sep-guidelines#workflow).
 
 </Step>
-<Step title="Write the SEP">
+<Step title="Draft a SEP the group sponsors">
 
-Follow the [workflow](/community/sep-guidelines#workflow). Without write access, ask your sponsor to open the pull request.
+Once the group reaches consensus, write a SEP that it wants to [sponsor](/community/sep-guidelines#sponsors). Until a group agrees to sponsor it, work in progress lives in a draft pull request. Include a prototype that meets the [Prototype Requirements](/community/sep-guidelines#prototype-requirements), and consider shipping the idea as an [extension](/extensions/overview) where its shape allows.
+
+</Step>
+<Step title="Bring it to the Core Maintainers">
+
+Follow the [workflow](/community/sep-guidelines#workflow). By this point you should be a member of the working group and have access to open pull requests on the specification repository (see [Member](/community/contributor-ladder#member)). If you do not have that access yet, the working group's leads open the pull request. The SEP's sponsor brings it to the Core Maintainers for review.
 
 </Step>
 </Steps>

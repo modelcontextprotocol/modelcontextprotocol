@@ -149,6 +149,14 @@ Reproduce with `test-servers/configs/tasks-modern-http.json` (tools `modern_task
 
 ---
 
+## Events
+
+The [Events extension](/extensions/events/overview) (`io.modelcontextprotocol/events`, SEP-3415) exists only on the modern era. On a modern connection to a server that advertises it, the web client shows an **Events** tab for listing event types and subscribing by poll, push or webhook. The TUI has an Events pane, and the CLI and mcpdo offer the `events/*` methods. On a legacy connection the Inspector sends no `events/*` request and shows no Events tab, even when the server declares the extension in `initialize`.
+
+Reproduce with `test-servers/configs/events-modern-http.json`. To confirm the legacy behavior, use `test-servers/configs/events-legacy-http.json`, a legacy server that (non-conformantly) advertises Events: its `get_event_stats` tool reports `legacyRequests: 0`.
+
+---
+
 ## Multi-round tool results (MRTR)
 
 On the modern era a tool can return `input_required` instead of a final result, embedding an [elicitation](/specification/draft/client/elicitation), a [sampling](/specification/draft/client/sampling) request, or a [`roots/list`](/specification/draft/client/roots) request. The client answers that embedded request and retries the `tools/call` under a fresh JSON-RPC id until the call reaches `complete`.
