@@ -1,11 +1,11 @@
-# SEP-0000: Unified Typed Tool Results
+# SEP-3676: Unified Typed Tool Results
 
 - **Status**: Draft
 - **Type**: Standards Track
 - **Created**: 2026-12-15
 - **Author(s)**: Kyle Rubenok (@krubenok)
 - **Sponsor**: Kurtis Van Gent (@kurtisvg), on behalf of the Core Primitives Working Group
-- **PR**: Pending upstream submission
+- **PR**: [#3676](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/3676)
 
 ## Abstract
 
