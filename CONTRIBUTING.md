@@ -145,13 +145,18 @@ are not a member yet, see
 [Change the specification or docs](https://modelcontextprotocol.io/community/contributing#change-the-specification-or-docs)
 for how to get a fix picked up or a pull request opened from your branch.
 
-1. Discuss your change with the relevant
-   [working group](https://modelcontextprotocol.io/community/working-interest-groups) and get its approval
+1. Check whether your change needs working group approval first. Bug fixes, clarifications, editorial
+   changes, new examples for existing features, schema fixes that do not change behavior, and tests go
+   in an ordinary pull request. Changes that
+   [need a SEP](https://modelcontextprotocol.io/community/sep-guidelines#when-you-need-a-sep) follow the
+   [Specification Proposal Guidelines](#specification-proposal-guidelines)
 2. Check that you are a member of the `modelcontextprotocol` organization, as defined by the
    [Member](https://modelcontextprotocol.io/community/contributor-ladder#member) role on the contributor ladder
 3. Push your changes to your fork
 4. Open a pull request against the main repository and follow the pull request template
-5. For SEPs, schedule a review with the Core Maintainers via [voting.modelcontextprotocol.io](https://voting.modelcontextprotocol.io)
+5. For SEPs, the WG Lead or sponsoring Core Maintainer submits the proposal to the
+   [SEP review queue](https://voting.modelcontextprotocol.io/p/seps) when it is ready, as described in the
+   [SEP workflow](https://modelcontextprotocol.io/community/sep-guidelines#workflow)
 
 ### Pull request titles
 
@@ -175,7 +180,7 @@ zeros. Other changes can use an area scope such as `schema` or omit it.
 Mark breaking changes with `!`, for example `feat(spec)!: remove the legacy transport`,
 and explain them in a `BREAKING CHANGE:` paragraph in the PR description.
 
-The `PR title` check reruns on title edits and is advisory during rollout.
+The `PR title` check reruns on title edits and must pass before a pull request can merge.
 Individual branch commits do not need this format or rewriting. When squash merging,
 use the checked title and preserve disclosures and co-author trailers in the body.
 
