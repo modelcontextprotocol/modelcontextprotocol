@@ -1,12 +1,10 @@
-# SEP-0000: Version Tags for MCP Primitives
+# SEP-3681: Version Tags for MCP Primitives
 
 - **Type**: Standards Track
 - **Created**: 2026-12-08
 - **Author(s)**: Shaun Smith (@evalstate), Kurtis Van Gent (@kurtisvg), Sam Morrow (@SamMorrowDrums)
 - **Sponsor**: None
-- **PR**: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/0000
-- **Prerequisites**: [transports-wg#77] (Collection-Level Caching for Paginated List Results)
-- **Related**: [SEP-2243] (HTTP Standardization), [SEP-2322] (Multi Round-Trip Requests), [SEP-2549] (TTL for List Results), [SEP-2567] (Sessionless MCP)
+- **PR**: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/3681
 
 ## Abstract
 
@@ -20,6 +18,9 @@ If the definition has changed, a server that enforces version tags can:
 - **Reject the call** before execution with `-32030` (`VersionTagMismatchError`) if it cannot honor the old definition.
 
 In both cases, the client uses the original request to decide which lists to refresh.
+
+- **Prerequisites**: [transports-wg#77] (Collection-Level Caching for Paginated List Results)
+- **Related**: [SEP-2243] (HTTP Standardization), [SEP-2322] (Multi Round-Trip Requests), [SEP-2549] (TTL for List Results), [SEP-2567] (Sessionless MCP)
 
 ---
 
@@ -525,9 +526,9 @@ A user may supply input for definition `P1` and reach a replica running `P2` on 
 
 Earlier prototypes in [fast-agent #1143](https://github.com/evalstate/fast-agent/pull/1143) and [hf-mcp-server #307](https://github.com/huggingface/hf-mcp-server/pull/307) explored both collection and per-tool version tags. They show how to cache definitions, pin a version tag when preparing a call and reject a call before execution. Both predate the wire format proposed here.
 
-### Conformance Test Plan (`sep-0000.yaml`)
+### Conformance Test Plan (`sep-3681.yaml`)
 
-[SEP-2484](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2484) requires client and server scenarios in `modelcontextprotocol/conformance` before the SEP moves from `Accepted` to `Final`. The `sep-0000.yaml` manifest maps those scenarios to these requirements:
+[SEP-2484](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2484) requires client and server scenarios in `modelcontextprotocol/conformance` before the SEP moves from `Accepted` to `Final`. The `sep-3681.yaml` manifest maps those scenarios to these requirements:
 
 | Check ID                            | Role             | Requirement Verified                                                                                                                                                                                                                                                                                                                                                         |
 | ----------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
