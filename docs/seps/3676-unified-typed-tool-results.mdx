@@ -148,12 +148,28 @@ A tool's absolute `outputSchema` `$id` is scoped to that tool's own invocations.
 
 ### Delivery
 
-Tool results MUST omit `annotations.audience`. This applies to the result envelope and to MCP content blocks anywhere in the returned value, including resource links and embedded resources. Hosts MUST keep `_meta` out of model context and program return values. Domain fields belong in `result`, while presentation-only widget state belongs in `_meta["io.modelcontextprotocol/ui"]`. MCP Apps hosts deliver the result and any UI metadata to an authorized iframe via the `ui/notifications/tool-result` notification defined by the [MCP Apps specification (`ext-apps`)](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/draft/apps.mdx). The extension governs when hosts send the notification and how they structure UI metadata.
+Tool results MUST omit `annotations.audience`. This applies to the result envelope and to MCP content blocks anywhere in the returned value, including resource links and embedded resources. Application fields named `audience` and the annotation rules for standalone resources and prompts are unchanged. Hosts MUST keep `_meta` out of model context and program return values. Domain fields belong in `result`, while presentation-only widget state belongs in `_meta["io.modelcontextprotocol/ui"]`. MCP Apps hosts deliver the result and any UI metadata to an authorized iframe via the `ui/notifications/tool-result` notification defined by the [MCP Apps specification (`ext-apps`)](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/draft/apps.mdx). The extension governs when hosts send the notification and how they structure UI metadata.
 
 Delivery depends on the host environment:
 
-- **Direct chat.** Present the value or error message subject to host redaction and size policies. Extract nested image and audio attachments at paths identified by the schema, and replace their encoded payloads with references.
+- **Direct chat.** Present the value or error message subject to host redaction and size policies. When `result` is a string, hosts SHOULD present the decoded text directly to the model. This includes execution error messages. Hosts MAY use a different representation when required by host policy. For nested images and audio, extract attachments at paths identified by the schema and replace their encoded payloads with references.
 - **Programmatic Tool Calling.** Return the native value directly, surface execution errors as catchable exceptions, and expose only explicit program output such as `emit(value)` under host policy.
+
+For example, a tool that returns a build log can declare `outputSchema` as `{"type": "string"}`. A server SDK can infer this schema from a handler that returns a string and supply both required schemas for the author. The completed call includes these fields on the wire.
+
+```json
+{
+  "result": "Build failed.\nMissing file: main.ts",
+  "resultSchema": { "type": "string" }
+}
+```
+
+A chat host or an SDK that prepares model input passes the following two lines as the tool output. Encoding the string again would add quotation marks and turn the line break into a literal `\n`.
+
+```text
+Build failed.
+Missing file: main.ts
+```
 
 In both environments, hosts resolve resource links through the originating server and keep protocol errors in the host rather than passing them into tool output.
 
@@ -219,14 +235,6 @@ The WG design assigns an unknown tool to JSON-RPC error `-32602`, whereas the ex
 
 The WG design proposes five offline `urn:mcp:*` identifiers and describes the text branch of a mixed array as either a string or legacy `TextContent`. This draft accepts both to ease incremental migration, and keeps the five identifiers in an immutable, revision-specific registry for the prototype. Formal URN namespace registration remains an open release question.
 
-### Where does the restriction on `annotations.audience` apply?
-
-The host decides who receives a tool result based on how the tool was called and the host’s policies. Neither the result itself nor any MCP content block inside it can carry `annotations.audience`.
-
-For example, a book search tool can return a list of books. Each book can have an `audience` field describing its intended readers, such as `"young adults"`. That field has no effect on delivery. If a book also includes an MCP image block for its cover, the built-in schema rejects `annotations.audience` on that block, even though it is nested inside a book in the list.
-
-Standalone resource and prompt operations keep their existing annotation rules.
-
 ## Open Questions
 
 - Does [SEP-2596 (Feature Lifecycle and Deprecation)](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2596-spec-feature-lifecycle-and-deprecation.md) require a deprecation window before a new revision can replace `content` and `structuredContent`, given that SDKs continue to support those fields for earlier revisions?
@@ -238,4 +246,4 @@ Standalone resource and prompt operations keep their existing annotation rules.
 
 ## Follow-up outside this SEP
 
-[Compact model-facing representations](https://github.com/modelcontextprotocol/core-primitives-wg/pull/8) are deferred to a separate discussion. The [Secure Parameters work](https://github.com/modelcontextprotocol/core-primitives-wg/pull/5) may eventually give hosts a way to pass presentation preferences outside model-controlled tool arguments, so this SEP defines no rendering format or preference signal.
+A host can present a string directly without telling the server how the tool was called. Asking a tool that normally returns structured data to produce compact text is a separate question. The [Secure Parameters proposal](https://github.com/modelcontextprotocol/core-primitives-wg/pull/5) explores how a host could express that preference outside model-controlled arguments. This SEP defines no such preference.
