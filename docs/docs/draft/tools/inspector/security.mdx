@@ -11,6 +11,13 @@ The short version:
 - **Secrets go to the OS keychain when there is one.** Without one, they go to a file that is **plaintext unless you supply a key**, and that fallback happens automatically.
 - **stdio servers run as you.** Anything the Inspector can read, a server it starts can usually read too.
 - **The mcpdo daemon is a long-lived process holding live connections**, guarded by a token and same-user file permissions.
+- **A server under test is untrusted input.** What it sends is escaped, sandboxed or bounded, and the OAuth requests it can steer are kept away from cloud metadata services.
+
+<Note>
+  These notes describe v2. The 1.x line receives security fixes only, until it
+  reaches end of life on **January 1, 2027**. See the Inspector's [security
+  policy](https://github.com/modelcontextprotocol/inspector/blob/main/SECURITY.md).
+</Note>
 
 ## The web backend and its API token
 
@@ -35,7 +42,9 @@ The backend binds `127.0.0.1` by default. Binding every interface (`0.0.0.0`, `:
 
 ## Docker
 
-The [Docker image](/docs/draft/tools/inspector/recipes#docker) changes two things about the picture above.
+The [Docker image](/docs/draft/tools/inspector/recipes#docker) is built to be small and predictable: its `node:22-slim` base is pinned by digest, dependency install scripts never run, [`tini`](https://github.com/krallin/tini) runs as PID 1 to reap the processes stdio servers leave behind, and the Inspector runs as the non-root `node` user, which can write only its home directory, while the installed package stays owned by `root`.
+
+It changes two things about the picture above.
 
 ### Publish the port on loopback only
 
@@ -114,6 +123,18 @@ Two failure modes are deliberately loud rather than silent:
 - If the key file is missing, unreadable or empty, if `MCP_INSPECTOR_SECRET_KEY_FILE` is set to an empty value, or if both key variables are set, the store **refuses to read or write** rather than falling back to plaintext.
 - If the passphrase changes or is lost, the existing file can no longer be decrypted. The Inspector reads it as empty and **refuses to overwrite it**, so restore the passphrase, or delete the file and re-enter the values.
 
+## Servers under test are untrusted input
+
+The Inspector exists to connect to servers you have not vetted, so it treats what they send as hostile.
+
+- **OAuth requests cannot be pointed at cloud metadata.** A server names the URLs used for OAuth discovery, registration, token exchange and revocation, so every Node client and the web backend send that traffic through a destination guard. It allows `http` and `https` only, and refuses link-local and metadata addresses: `169.254.0.0/16`, the metadata services outside it (`100.100.100.200`, `192.0.0.192`), their IPv4-mapped and NAT64 IPv6 forms, `fe80::/10` and `fd00:ec2::254`. Loopback, private (RFC 1918) and CGNAT addresses stay reachable, because local and LAN servers are legitimate targets. Each redirect hop is re-checked, a hop to another origin keeps only content-negotiation headers, and the address checked is the address connected to, so a DNS-rebinding name cannot switch between the two. The guard covers OAuth traffic only, never the MCP endpoint you configured. Behind `HTTPS_PROXY` the proxy resolves hostnames, so keeping metadata out of reach is its job.
+- **Terminal output is escaped.** The CLI, mcpdo and the TUI show control characters in anything a server sends (names, descriptions, results, resources and error messages) as visible escapes, so a server cannot drive your terminal with escape sequences.
+- **MCP Apps stay inside their sandbox.** An app's frame is held to a policy built from the CSP grants it was approved for: if it starts to navigate away from the document the host loaded, the Inspector closes the relay, removes the frame and says why. An app's `tools/call` for a tool that the server does not list, or whose `_meta.ui.visibility` excludes `"app"`, is refused with JSON-RPC `-32602` before it reaches the server.
+- **URL elicitations open only `http` and `https` URLs.** Any other scheme is refused, with the reason shown.
+- **Imported `server.json` launches are reviewed first.** The web client shows the exact command and every environment-variable value before saving, flags runtime-control variables such as `NODE_OPTIONS` and `npm_config_registry`, and requires confirmation. A package with an invalid environment-variable name or unsafe tokens is rejected.
+- **Server-sized work is bounded.** Schema patterns from a server are checked with a linear-time matcher under per-pattern and per-schema limits, and one beyond them is reported as unverified. Pretty-printing in the content viewer is capped, and a payload over 256 KiB is shown unformatted. The Network log caps the body it records for a streamed response, so a server streaming without end cannot exhaust the web backend's memory.
+- **Credentials in the Network tab are masked, not removed.** The log keeps values as sent, and credential headers and bodies show as `••••••••` behind a **Reveal** toggle.
+
 ## stdio servers run as you
 
 A stdio MCP server is a process the Inspector starts with your user's privileges, exactly as any MCP host would.
@@ -146,6 +167,8 @@ Every request must carry a bearer token. There is no unauthenticated request pat
 - **Private mode:** `eval "$(mcpdo private)"` creates a fresh `0700` directory under `$TMPDIR/mcp-conn-<uid>/` and exports `MCP_INSPECTOR_DAEMON_DIR` and `MCP_INSPECTOR_DAEMON_TOKEN` into that shell, so the shell gets its own daemon and its own connections. The parent `mcp-conn-<uid>` directory is checked for ownership and symlinks before use, because `$TMPDIR` can be shared.
 
 Tokens are compared in constant time. A request line larger than 1 MiB is rejected. A command presenting the wrong token to a live daemon fails loudly. It never replaces that daemon.
+
+The check runs both ways. Before sending anything, every `mcpdo` command makes the daemon prove it holds the same token (a `hello` challenge on each connection), so a process impersonating the daemon on its socket or pipe receives no credentials. A daemon from another Inspector release is refused with `daemon_version_mismatch`; stop it with `mcpdo daemon stop`. One from a release that predates the challenge fails it with `daemon_unverified`, and `mcpdo daemon stop` cannot reach it either, so end it with `pkill mcpdod` (Task Manager on Windows).
 
 <Note>
   Private mode separates connections and daemon state between shells. It is
