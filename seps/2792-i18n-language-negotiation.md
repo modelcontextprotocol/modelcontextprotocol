@@ -113,8 +113,12 @@ The preference is request-scoped:
 - A server **MUST NOT** bind it to a connection or logical session.
 - A server **MUST NOT** reuse a preference from an earlier request when
   processing a later request that omits or changes the field.
+- As an exception, on a multi round-trip retry, a server **MAY** retain
+  the earlier language selection if it is part of the operation's
+  `requestState`.
 - Messages produced while processing one request, such as an input-required
-  elicitation or a progress notification, use that request's selected language.
+  elicitation or a progress notification, use that request's selected language,
+  including a selection retained in `requestState`.
 
 A server **MAY** ignore the preference.
 
@@ -134,11 +138,14 @@ allowing the choice between fallback and rejection permitted by HTTP
 
 If a server honors `acceptLanguage`, including by falling back to its default,
 it **MUST** report the actual language used in
-`io.modelcontextprotocol/contentLanguage`. The value **MUST** follow
+`io.modelcontextprotocol/contentLanguage`. If the result contains no
+audience-facing language, the server **MAY** omit the field. The value **MUST** follow
 `Content-Language` syntax and meaning in [RFC 9110 §8.5]: one or more [BCP 47]
-language tags describing the natural language of the intended audience. It
-does not need to enumerate languages that appear only in quotations, names, or
-embedded source material.
+language tags describing the natural language of the intended audience. The
+server chooses the tags appropriate to the representation, including when an
+explicit language argument selects a different language for part of it.
+The field does not need to enumerate languages that appear only in quotations,
+names, or embedded source material.
 
 The field is carried:
 
@@ -269,8 +276,9 @@ therefore significant, even where HTTP treats the values as equivalent:
 
 The payload/header agreement rule from [SEP-2243] and the current
 [Streamable HTTP server validation] applies when the header is present. The
-server **MAY** tolerate a missing or stripped `Accept-Language` header and use
-the canonical `_meta` value. If both are present and do not agree, the server
+server **MUST NOT** reject a request solely because the `Accept-Language` header
+is absent. If the header is missing or stripped, the server uses the canonical
+`_meta` value for language negotiation. If both are present and do not agree, the server
 **MUST** reject the request with HTTP `400 Bad Request` and `HeaderMismatch`
 (`-32020`). A bare header without the canonical `_meta` field does not create
 an MCP preference.
@@ -280,15 +288,18 @@ on whether either value happens to be well formed.
 
 For a JSON response carrying `contentLanguage`, including an error response
 carrying it in `error.data._meta`, the server **MUST** mirror it into
-`Content-Language`. If a client receives both values and they do not agree,
-the response is malformed.
+`Content-Language`. If a client receives both values and they do not agree, it
+**MUST** reject the response as malformed. The client **MUST NOT** reject the
+response solely because the HTTP field is missing, and **MUST NOT** use a
+header without canonical `contentLanguage` metadata to determine the language
+of an MCP message.
 
 An SSE response header describes the stream as a whole and is fixed before
 individual messages are produced. A server **MAY** omit `Content-Language` on
-`text/event-stream`, unless one value accurately describes every applicable
-message on that stream. If it does send one, every `contentLanguage` carried
-by a message on that stream **MUST** agree with it. Each localized response or
-notification still carries its own canonical `_meta` value.
+`text/event-stream`. If it sends the field, its value **MUST** accurately
+describe every applicable message on that stream, and every `contentLanguage`
+carried by a message on that stream **MUST** agree with it. Each localized
+response or notification still carries its own canonical `_meta` value.
 
 Non-HTTP transports use only `_meta`; all request scope, matching, fallback,
 reporting, and translation rules remain the same.
@@ -298,10 +309,11 @@ reporting, and translation rules remain the same.
 Language-dependent responses remain cacheable. Existing `ttlMs` and
 `cacheScope` freshness and sharing semantics are unchanged.
 
-Any MCP or client cache that reuses a response **MUST** include the request's
-`acceptLanguage` value in its cache key when the representation varies by
-language. A cached response for one preference **MUST NOT** be served for a
-different preference. Omitting the preference counts as a different preference.
+Any MCP or client cache that reuses a response **MUST** include the exact
+request `acceptLanguage` string in its cache key when the representation varies
+by language, even if the string is malformed. A cached response for one
+preference **MUST NOT** be served for a different preference. An omitted
+preference is distinct from any supplied string.
 This applies even when both preferences happen to select the same language.
 
 An HTTP response that varies by language **MUST** include
@@ -474,8 +486,9 @@ JSON body unchanged will cause `HeaderMismatch`. Normalizing whitespace,
 case-folding tags, reordering ranges, canonicalizing `q` values, and splitting
 or recombining field lines each change the value a receiver computes, even
 though HTTP permits them. An intermediary on an MCP path must preserve each
-mirrored language field exactly or remove it; removal is always safe, because
-a missing `Accept-Language` is tolerated. This is similar to the
+mirrored language field exactly or remove it. Receivers tolerate a missing
+mirror; the caching rules still apply if a shared cache cannot observe the
+language signal. This is similar to the
 routing-integrity requirement already used by Streamable HTTP mirroring.
 
 ## Security and Privacy
@@ -485,8 +498,10 @@ follow the privacy guidance in [RFC 9110 §12.5.4], including sending only the
 detail needed for the interaction or omitting the preference when appropriate.
 
 Receivers **MUST** validate the field-value grammar before using a parser or
-matcher. A malformed canonical value is ignored as an absent preference and
-**MUST NOT** on its own produce an error. Because agreement is checked first
+matcher. A malformed canonical `acceptLanguage` value is ignored as an absent
+preference and **MUST NOT** on its own produce an error. Clients **MUST** ignore
+malformed canonical `contentLanguage` values rather than use them to identify a
+language. Because agreement is checked first
 and compares the values as strings, a present HTTP mirror still has to agree
 exactly, whether or not either value is well formed.
 
@@ -512,26 +527,32 @@ Final. Tests should cover at least:
 1. Weighted ranges, wildcard matching, supported selection, and default
    fallback without an unmatched-preference error.
 2. Preference changes and omission on consecutive requests over one
-   connection, proving no earlier value is reused.
+   connection, proving no earlier value is reused outside a multi round-trip
+   retry that retains the selection in `requestState`.
 3. Use of available `tools/list` title translations and the recommended
    description translations, with stable names and a reported `contentLanguage`.
 4. Use of available elicitation and progress display translations with stable
    property keys and tokens.
-5. Preservation of all machine-interpreted identifiers and explicit language
-   arguments taking precedence.
+5. Preservation of all machine-interpreted identifiers, explicit language
+   arguments taking precedence for the content they control, and reporting
+   language tags appropriate to the representation when present.
 6. HTTP request and JSON response mirroring, tolerated missing
-   `Accept-Language`, `HeaderMismatch` (`-32020`) on a present mismatch, and a
-   malformed response on conflicting duplicated values.
+   `Accept-Language` or `Content-Language` mirrors, `HeaderMismatch` (`-32020`)
+   on a present request mismatch, rejection of a response with conflicting
+   mirrored values, and ignoring malformed canonical metadata after agreement
+   is checked.
 7. Exact agreement edge cases, each of which **MUST NOT** agree: `en-US` and
    `en-us`; `en-US,en;q=0.9` and `en-US, en;q=0.9`; `en;q=0.9` and
    `en;q=0.900`. A field line `Accept-Language:  en ` and a `_meta` value of
    `en` **MUST** agree, because the surrounding whitespace is not part of the
    field value. Two field lines valued `en-US` and `en;q=0.9` combine to
    `en-US, en;q=0.9` and **MUST** agree with exactly that `_meta` value.
-8. SSE and notification reporting through per-message `_meta`.
+8. SSE and notification reporting through per-message `_meta`, with agreement
+   if the optional stream header is sent.
 9. MCP and HTTP cache separation across language preferences, including
    `ttlMs`, `cacheScope`, `Vary: Accept-Language`, and the stripped-header
-   shared-cache case.
+   shared-cache case. Distinguish an omitted preference from any supplied
+   string, including a malformed one.
 10. HTTP language-preference privacy guidance.
 11. Preservation of `Error.message` and `Error.code` across language
     preferences, including when `error.data` contains localized content.
