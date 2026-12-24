@@ -357,6 +357,84 @@ Mcp-Name: file:///projects/myapp/config.json
 }
 ```
 
+### Language Negotiation
+
+Streamable HTTP mirrors the canonical [language negotiation](/specification/draft/basic#language-negotiation)
+metadata into standard HTTP fields:
+
+| HTTP field         | Canonical MCP field                                         |
+| ------------------ | ----------------------------------------------------------- |
+| `Accept-Language`  | `params._meta["io.modelcontextprotocol/acceptLanguage"]`    |
+| `Content-Language` | response `_meta["io.modelcontextprotocol/contentLanguage"]` |
+
+A client that sends `acceptLanguage` **MUST** send an `Accept-Language` field whose
+value agrees exactly with it.
+
+#### Field Value Agreement
+
+Mirror agreement is exact equality of the exposed field values, not semantic
+language matching or equality of the bytes on the wire. A receiver determines
+agreement as follows:
+
+1. Take the decoded `_meta` string from the parsed JSON body. The receiver
+   **MUST NOT** trim, case-fold, reorder, or otherwise normalize it.
+2. Take the HTTP field value after normal field parsing. Surrounding optional
+   whitespace is not part of the field value ([RFC 9110 §5.5][rfc9110-field-values]).
+   If the HTTP API exposes leading or trailing SP or HTAB in a field line value,
+   remove it. If the API exposes repeated field lines separately, join every
+   value in received order with a comma and space (`", "`) as described in
+   [RFC 9110 §5.3][rfc9110-field-order]. If it exposes the complete combined field
+   value, use that value directly.
+3. Compare the strings character for character. The receiver **MUST NOT** parse,
+   normalize, or reserialize either value beyond step 2.
+
+Implementations **MUST** use an HTTP API that exposes every field line value or
+the complete combined field value. An accessor returning only the first value
+is insufficient. Senders **MUST** emit exactly one field line for each mirrored
+language field.
+
+Internal whitespace, tag casing, range order, and `q`-value spelling are
+significant. For example, `en-US` and `en-us`, `en;q=0.9` and `en;q=0.900`,
+and `en-US,en` and `en-US, en` do not agree.
+
+#### Presence and Mismatch
+
+The server **MUST NOT** reject a request solely because the `Accept-Language`
+field is absent. If the field is missing or stripped, the server uses the
+canonical `_meta` value for language negotiation. A header without the canonical
+`_meta` field does not create an MCP preference. If both values are present but do not agree,
+the server **MUST** reject the request with HTTP `400 Bad Request` and the
+[`HeaderMismatch`](/specification/draft/schema#headermismatcherror) JSON-RPC
+error (`-32020`). The server evaluates agreement before grammar validation.
+
+For a JSON response carrying `contentLanguage`, including a response carrying
+it in `error.data._meta`, the server **MUST** mirror it into `Content-Language`.
+The client **MUST** reject the response as malformed if it receives both values
+and they do not agree. The client **MUST NOT** reject the response solely because
+the HTTP field is missing, and **MUST NOT** use a header without canonical
+`contentLanguage` metadata to determine the language of an MCP message.
+After checking agreement when both values are present, the client ignores
+malformed language metadata.
+
+An SSE response header describes the stream as a whole and is fixed before
+individual messages are produced. A server **MAY** omit `Content-Language` on
+`text/event-stream`. If it sends the field, its value **MUST** accurately
+describe every applicable message on that stream, and every `contentLanguage`
+carried by a message on that stream **MUST** agree with it. Each localized
+response or notification still carries its own canonical `_meta` value.
+
+#### HTTP Caching
+
+An HTTP response that varies by language **MUST** include `Vary: Accept-Language`.
+If a shared cache cannot observe the language signal, such as when an intermediary
+strips the header but preserves `_meta`, the response **MUST** either be private or
+use an equivalent language-aware key visible to that cache.
+See [Cache Key](/specification/draft/server/utilities/caching#cache-key) for the
+corresponding MCP cache key requirements.
+
+[rfc9110-field-order]: https://www.rfc-editor.org/rfc/rfc9110.html#section-5.3
+[rfc9110-field-values]: https://www.rfc-editor.org/rfc/rfc9110.html#section-5.5
+
 ### Custom Headers from Tool Parameters
 
 MCP servers **MAY** designate specific tool parameters to be mirrored into
@@ -592,6 +670,9 @@ request body. This prevents potential security vulnerabilities when
 different components in the network rely on different sources of truth
 (e.g., a load balancer routing on the header value while the MCP server
 executes based on the body value).
+
+See [Language Negotiation](#language-negotiation) for how this applies to
+`Accept-Language`.
 
 <Note>
 

@@ -1018,10 +1018,10 @@
                     "type": "integer"
                 },
                 "data": {
-                    "description": "Additional information about the error. The value of this member is defined by the sender (e.g. detailed error information, nested errors etc.)."
+                    "description": "Additional information about the error. The value of this member is defined by the sender (e.g. detailed error information, nested errors etc.).\nWhen carrying `io.modelcontextprotocol/contentLanguage` in `_meta`, `data` MUST be an object."
                 },
                 "message": {
-                    "description": "A short description of the error. The message SHOULD be limited to a concise single sentence.",
+                    "description": "A short description of the error. The message SHOULD be limited to a concise single sentence.\nThe message MUST NOT be translated in response to language negotiation.",
                     "type": "string"
                 }
             },
@@ -1381,10 +1381,10 @@
                     "type": "integer"
                 },
                 "data": {
-                    "description": "Additional information about the error. The value of this member is defined by the sender (e.g. detailed error information, nested errors etc.)."
+                    "description": "Additional information about the error. The value of this member is defined by the sender (e.g. detailed error information, nested errors etc.).\nWhen carrying `io.modelcontextprotocol/contentLanguage` in `_meta`, `data` MUST be an object."
                 },
                 "message": {
-                    "description": "A short description of the error. The message SHOULD be limited to a concise single sentence.",
+                    "description": "A short description of the error. The message SHOULD be limited to a concise single sentence.\nThe message MUST NOT be translated in response to language negotiation.",
                     "type": "string"
                 }
             },
@@ -1403,10 +1403,10 @@
                     "type": "integer"
                 },
                 "data": {
-                    "description": "Additional information about the error. The value of this member is defined by the sender (e.g. detailed error information, nested errors etc.)."
+                    "description": "Additional information about the error. The value of this member is defined by the sender (e.g. detailed error information, nested errors etc.).\nWhen carrying `io.modelcontextprotocol/contentLanguage` in `_meta`, `data` MUST be an object."
                 },
                 "message": {
-                    "description": "A short description of the error. The message SHOULD be limited to a concise single sentence.",
+                    "description": "A short description of the error. The message SHOULD be limited to a concise single sentence.\nThe message MUST NOT be translated in response to language negotiation.",
                     "type": "string"
                 }
             },
@@ -1425,10 +1425,10 @@
                     "type": "integer"
                 },
                 "data": {
-                    "description": "Additional information about the error. The value of this member is defined by the sender (e.g. detailed error information, nested errors etc.)."
+                    "description": "Additional information about the error. The value of this member is defined by the sender (e.g. detailed error information, nested errors etc.).\nWhen carrying `io.modelcontextprotocol/contentLanguage` in `_meta`, `data` MUST be an object."
                 },
                 "message": {
-                    "description": "A short description of the error. The message SHOULD be limited to a concise single sentence.",
+                    "description": "A short description of the error. The message SHOULD be limited to a concise single sentence.\nThe message MUST NOT be translated in response to language negotiation.",
                     "type": "string"
                 }
             },
@@ -2089,10 +2089,10 @@
                     "type": "integer"
                 },
                 "data": {
-                    "description": "Additional information about the error. The value of this member is defined by the sender (e.g. detailed error information, nested errors etc.)."
+                    "description": "Additional information about the error. The value of this member is defined by the sender (e.g. detailed error information, nested errors etc.).\nWhen carrying `io.modelcontextprotocol/contentLanguage` in `_meta`, `data` MUST be an object."
                 },
                 "message": {
-                    "description": "A short description of the error. The message SHOULD be limited to a concise single sentence.",
+                    "description": "A short description of the error. The message SHOULD be limited to a concise single sentence.\nThe message MUST NOT be translated in response to language negotiation.",
                     "type": "string"
                 }
             },
@@ -2220,6 +2220,10 @@
         "NotificationMetaObject": {
             "description": "Extends {@link MetaObject} with additional notification-specific fields. All key naming rules from `MetaObject` apply.",
             "properties": {
+                "io.modelcontextprotocol/contentLanguage": {
+                    "description": "The language of the intended audience of a localized notification\nassociated with a request, using HTTP `Content-Language` syntax and semantics.",
+                    "type": "string"
+                },
                 "io.modelcontextprotocol/subscriptionId": {
                     "$ref": "#/$defs/RequestId",
                     "description": "Identifies the subscription stream a notification was delivered on. The\nserver MUST include this key on every notification delivered via a\n{@link SubscriptionsListenRequestsubscriptions/listen} stream, so the\nclient can correlate the notification with the originating subscription.\nThe key is absent on notifications not delivered via a subscription\nstream (e.g. progress notifications for an in-flight request), which is\nwhy it is optional here.\n\nThe value is the JSON-RPC ID of the `subscriptions/listen` request that\nopened the stream."
@@ -2334,10 +2338,10 @@
                     "type": "integer"
                 },
                 "data": {
-                    "description": "Additional information about the error. The value of this member is defined by the sender (e.g. detailed error information, nested errors etc.)."
+                    "description": "Additional information about the error. The value of this member is defined by the sender (e.g. detailed error information, nested errors etc.).\nWhen carrying `io.modelcontextprotocol/contentLanguage` in `_meta`, `data` MUST be an object."
                 },
                 "message": {
-                    "description": "A short description of the error. The message SHOULD be limited to a concise single sentence.",
+                    "description": "A short description of the error. The message SHOULD be limited to a concise single sentence.\nThe message MUST NOT be translated in response to language negotiation.",
                     "type": "string"
                 }
             },
@@ -2704,6 +2708,10 @@
         "RequestMetaObject": {
             "description": "Extends {@link MetaObject} with additional request-specific fields. All key naming rules from `MetaObject` apply.",
             "properties": {
+                "io.modelcontextprotocol/acceptLanguage": {
+                    "description": "The user's natural-language preference for this request, using the HTTP\n`Accept-Language` field-value grammar.",
+                    "type": "string"
+                },
                 "io.modelcontextprotocol/clientCapabilities": {
                     "$ref": "#/$defs/ClientCapabilities",
                     "description": "The client's capabilities for this specific request. Required.\n\nCapabilities are declared per-request rather than once at initialization;\nan empty object means the client supports no optional capabilities.\nServers MUST NOT infer capabilities from prior requests."
@@ -3029,6 +3037,10 @@
         "ResultMetaObject": {
             "description": "Extends {@link MetaObject} with additional result-specific fields. All key naming rules from `MetaObject` apply.",
             "properties": {
+                "io.modelcontextprotocol/contentLanguage": {
+                    "description": "The language of the intended audience of this result, using HTTP\n`Content-Language` syntax and semantics. May be omitted when the result\ncontains no audience-facing language.",
+                    "type": "string"
+                },
                 "io.modelcontextprotocol/serverInfo": {
                     "$ref": "#/$defs/Implementation",
                     "description": "Identifies the server software producing the response. Servers SHOULD\ninclude this field on every response unless specifically configured not\nto do so.\n\nThe {@link Implementation} schema requires `name` and `version`; other\nfields are optional.\n\nThe value is self-reported by the server and is not verified by the\nprotocol. It is intended for display, logging, and debugging. Clients\nSHOULD NOT use it to change their behavior, and SHOULD NOT rely on it for\nsecurity decisions."
@@ -3431,6 +3443,10 @@
         "SubscriptionsListenResultMetaObject": {
             "description": "Extends {@link ResultMetaObject} with the subscription-stream identifier carried by a\n{@link SubscriptionsListenResult}. All key naming rules from `MetaObject` apply.",
             "properties": {
+                "io.modelcontextprotocol/contentLanguage": {
+                    "description": "The language of the intended audience of this result, using HTTP\n`Content-Language` syntax and semantics. May be omitted when the result\ncontains no audience-facing language.",
+                    "type": "string"
+                },
                 "io.modelcontextprotocol/serverInfo": {
                     "$ref": "#/$defs/Implementation",
                     "description": "Identifies the server software producing the response. Servers SHOULD\ninclude this field on every response unless specifically configured not\nto do so.\n\nThe {@link Implementation} schema requires `name` and `version`; other\nfields are optional.\n\nThe value is self-reported by the server and is not verified by the\nprotocol. It is intended for display, logging, and debugging. Clients\nSHOULD NOT use it to change their behavior, and SHOULD NOT rely on it for\nsecurity decisions."

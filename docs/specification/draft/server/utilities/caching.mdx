@@ -31,6 +31,17 @@ parameters that affect the result (for example, the `uri` for `resources/read`, 
 `cursor` for paginated list requests). Clients **MUST NOT** serve a cached response for
 a request whose method or parameters differ from the request that produced it.
 
+When a representation varies by language, any MCP or client cache that reuses it
+**MUST** include the exact request string for `io.modelcontextprotocol/acceptLanguage`
+in the cache key, even if the string is malformed. It **MUST NOT** serve a
+cached response for a different preference, even when both preferences select
+the same language. An omitted preference is distinct from any supplied string.
+
+Language negotiation does not change `ttlMs` or `cacheScope` semantics.
+`cacheScope: "public"` permits sharing across authorization contexts, not across
+language variants without the required language key. See also
+[HTTP Caching](/specification/draft/basic/transports/streamable-http#http-caching).
+
 Results produced by retrying a request through the
 [multi round-trip requests](/specification/draft/basic/patterns/mrtr) mechanism&mdash;that
 is, requests carrying `inputResponses` or `requestState`&mdash;**MUST NOT** be cached,

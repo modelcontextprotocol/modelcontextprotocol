@@ -105,6 +105,8 @@ can use to determine how to parse and handle the `result` object.
 - Error codes **MUST** be integers.
 - Error responses **MAY** include a `data` member with additional information of any type, such
   as nested errors.
+- Servers **MUST NOT** translate the developer-facing `error.message` in response to
+  [language negotiation](#language-negotiation). Localized user-facing content belongs in `error.data`.
 
 #### Error Codes
 
@@ -356,6 +358,8 @@ The following `_meta` keys are reserved by this specification:
 | `io.modelcontextprotocol/logLevel`           | Minimum log level the server should emit for a request      | [Logging](/specification/draft/server/utilities/logging)           |
 | `io.modelcontextprotocol/serverInfo`         | Server name and version                                     | Per-response protocol fields (below)                               |
 | `io.modelcontextprotocol/subscriptionId`     | Correlates a notification with its originating subscription | [Subscriptions](/specification/draft/basic/patterns/subscriptions) |
+| `io.modelcontextprotocol/acceptLanguage`     | User's language preference for the request                  | [Language Negotiation](#language-negotiation)                      |
+| `io.modelcontextprotocol/contentLanguage`    | Language of the intended audience                           | [Language Negotiation](#language-negotiation)                      |
 | `traceparent`, `tracestate`, `baggage`       | OpenTelemetry trace context propagation                     | OpenTelemetry trace context (below)                                |
 
 Official [extensions](/specification/draft/basic/versioning#extension-negotiation)
@@ -451,6 +455,120 @@ Non-normative example of trace context in `_meta`:
   }
 }
 ```
+
+### Language Negotiation
+
+Language negotiation conveys a user's natural-language preference and identifies the
+language selected for the intended audience. Script and region subtags do not imply
+preferences for other locale settings, such as time zones, currencies, or date formats.
+MCP does not define how translations are produced or stored.
+
+`_meta` is the canonical carrier on every transport. [Streamable HTTP](/specification/draft/basic/transports/streamable-http#language-negotiation)
+mirrors these values in HTTP fields. Non-HTTP transports use `_meta` alone.
+
+#### Request Preference
+
+A client that knows an applicable user language preference **SHOULD** include the
+string `io.modelcontextprotocol/acceptLanguage` in `params._meta` on every request.
+The value **MUST** conform to the `Accept-Language` grammar in [RFC 9110 §12.5.4][rfc9110-accept-language],
+including weighted language ranges and the wildcard, for example `fr-CA,fr;q=0.9,en;q=0.5`.
+Clients **SHOULD** follow the privacy guidance in that section, including sending
+only the detail needed for the interaction or omitting the preference when appropriate.
+
+Receivers **MUST** validate the field-value grammar before using a parser or matcher.
+A malformed canonical preference is treated as absent and **MUST NOT** on its own
+produce an error. On Streamable HTTP, field value agreement is checked first.
+
+A client **MAY** change or omit the preference on any request. A server **MUST NOT**
+bind it to a connection or logical session. When a later request omits or changes
+the preference, a server **MUST NOT** reuse it from an earlier request. As an
+exception, on a [multi round-trip retry](/specification/draft/basic/patterns/mrtr)
+the server **MAY** retain the earlier language selection if it is part of the
+operation's `requestState`. Messages produced while processing a request, such
+as an input-required elicitation or a progress notification, use the language
+selected for that request, including a selection retained in `requestState`.
+
+A server **MAY** ignore the preference. A server that honors it **MUST** match
+using HTTP language negotiation semantics and [RFC 4647][rfc4647], including
+case-insensitive matching, weights, and the wildcard. The server can use lookup or
+filtering as appropriate to the representation. It **MUST NOT** interpret the
+field differently. If no supported language matches, the server **MUST** fall back
+to its defined default language rather than return an error analogous to HTTP
+`406 Not Acceptable`.
+
+If a method or tool has an explicit language argument, that argument **SHOULD**
+take precedence for the content it controls. For example, an explicit `language`
+argument can select the Irish edition of an official document while the request
+preference selects English for discovery. The preference **MAY** provide a fallback
+when the explicit argument is absent.
+
+#### Reporting the Selected Language
+
+A server that honors the preference, including by falling back to its default,
+**MUST** report the language actually used in the string `io.modelcontextprotocol/contentLanguage`.
+If the result contains no audience-facing language, the server **MAY** omit the field.
+The value **MUST** follow the `Content-Language` syntax and semantics in
+[RFC 9110 §8.5][rfc9110-content-language]: one or more [BCP 47][bcp47] language tags
+describing the intended audience. The server chooses the tags appropriate to the
+representation, including when an explicit language argument selects a different
+language for part of it. The field need not enumerate languages appearing only in
+quotations, names, or embedded source material.
+
+The field is carried in:
+
+- `result._meta` for a successful or input-required response;
+- `error.data._meta` for an error response with localized user-facing content in `error.data`; and
+- `params._meta` for a localized notification associated with the request.
+
+If `error.data` carries the field, `error.data` **MUST** be an object. The field
+describes the localized content in `error.data`, not the untranslated `error.message`.
+The machine-readable `error.code` remains unchanged.
+
+A server that ignores the preference **MAY** omit `contentLanguage`. Omission does
+not identify any language. A client **MUST** ignore a malformed canonical
+`contentLanguage` value rather than use it to identify a language. On Streamable
+HTTP, field value agreement is checked first.
+
+#### Translation Boundaries
+
+A server that honors the preference **MUST** use available translations in the
+selected language for the following display fields:
+
+- `BaseMetadata.title` on `Implementation`, `Tool`, `Resource`, `ResourceTemplate`,
+  `Prompt`, `PromptArgument`, and `PromptReference`;
+- `ToolAnnotations.title`;
+- `ElicitRequestFormParams.message` and `ElicitRequestURLParams.message`;
+- property-level `title` and `description` in `ElicitRequestFormParams.requestedSchema`; and
+- `ProgressNotificationParams.message`.
+
+A server that honors the preference **SHOULD** translate natural-language
+descriptions, including `Tool.description`, `Resource.description`,
+`ResourceTemplate.description`, `Prompt.description`, `PromptArgument.description`,
+and `Implementation.description`. It **MAY** translate other natural-language or
+returned content, including tool, prompt, and resource content. Servers that
+translate content are responsible for preserving its domain-specific semantics.
+
+A server **MUST NOT** translate `Error.message` in response to the preference.
+A server **MUST NOT** translate any machine-interpreted identifier or token,
+including:
+
+- MCP method names;
+- every `BaseMetadata.name` and every `params.name`, including tool, prompt, and resource names;
+- URIs and URI templates;
+- MIME types;
+- JSON and JSON Schema property keys;
+- enum and `const` values;
+- type, result, role, and other discriminators;
+- capability and extension identifiers;
+- protocol versions;
+- error codes;
+- `_meta` keys; and
+- opaque IDs, cursors, state values, and tokens.
+
+[bcp47]: https://www.rfc-editor.org/info/bcp47
+[rfc4647]: https://www.rfc-editor.org/rfc/rfc4647
+[rfc9110-content-language]: https://www.rfc-editor.org/rfc/rfc9110.html#section-8.5
+[rfc9110-accept-language]: https://www.rfc-editor.org/rfc/rfc9110.html#section-12.5.4
 
 ### `icons`
 
