@@ -70,8 +70,8 @@ logger.info("Processing request")  # writes to stderr
 
 ### System requirements
 
-- Python 3.10 or higher installed.
-- You must use the [Python MCP SDK](https://github.com/modelcontextprotocol/python-sdk) 2.3.0 or higher (see the [SDK documentation](https://py.sdk.modelcontextprotocol.io/)).
+- Python 3.11 or higher installed.
+- You must use the [Python MCP SDK](https://github.com/modelcontextprotocol/python-sdk) 2.4.0 or higher (see the [SDK documentation](https://py.sdk.modelcontextprotocol.io/)).
 
 ### Set up your environment
 
@@ -165,7 +165,7 @@ WEATHER_TOOL_ANNOTATIONS = ToolAnnotations(
 
 `httpx2` is the HTTP client the SDK itself depends on, and `pydantic` is the library it uses for schemas, so installing `mcp` already brought them both in.
 
-The `MCPServer` class uses Python type hints and docstrings to automatically generate tool definitions, making it easy to create and maintain MCP tools.
+The `MCPServer` class uses Python type hints and docstrings to automatically generate tool definitions, making it easy to create and maintain MCP tools. `subscriptions=False` keeps the server from claiming to send list-change notifications, which it never does.
 
 `WEATHER_TOOL_ANNOTATIONS` holds the [annotations](/specification/2026-07-28/schema#toolannotations) that both tools share. They tell a host that the tools only read data, and that the data comes from an outside service, so a host can, for example, run them without asking the user to confirm each call. Annotations are hints, not guarantees: a host should rely on them only for servers it trusts.
 
@@ -184,8 +184,6 @@ class Alert(BaseModel):
     instructions: str = Field(description="What people in the area should do")
 
 
-# Revision 2026-07-28 allows a top-level array, but 2025-11-25 clients reject
-# one, and the SDK does not yet convert it for them, so wrap the list.
 class Alerts(BaseModel):
     """Active weather alerts for a US state."""
 
