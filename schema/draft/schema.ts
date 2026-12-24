@@ -128,6 +128,8 @@ export interface NotificationMetaObject extends MetaObject {
   /**
    * The language of the intended audience of a localized notification
    * associated with a request, using HTTP `Content-Language` syntax and semantics.
+   * A server that ignores the language preference MAY omit this field.
+   * Omission does not identify any language.
    *
    * @see [Language Negotiation](/specification/draft/basic#language-negotiation)
    */
@@ -158,7 +160,8 @@ export interface ResultMetaObject extends MetaObject {
   /**
    * The language of the intended audience of this result, using HTTP
    * `Content-Language` syntax and semantics. May be omitted when the result
-   * contains no audience-facing language.
+   * contains no audience-facing language. A server that ignores the language
+   * preference MAY omit this field. Omission does not identify any language.
    *
    * @see [Language Negotiation](/specification/draft/basic#language-negotiation)
    */

@@ -2221,7 +2221,7 @@
             "description": "Extends {@link MetaObject} with additional notification-specific fields. All key naming rules from `MetaObject` apply.",
             "properties": {
                 "io.modelcontextprotocol/contentLanguage": {
-                    "description": "The language of the intended audience of a localized notification\nassociated with a request, using HTTP `Content-Language` syntax and semantics.",
+                    "description": "The language of the intended audience of a localized notification\nassociated with a request, using HTTP `Content-Language` syntax and semantics.\nA server that ignores the language preference MAY omit this field.\nOmission does not identify any language.",
                     "type": "string"
                 },
                 "io.modelcontextprotocol/subscriptionId": {
@@ -3038,7 +3038,7 @@
             "description": "Extends {@link MetaObject} with additional result-specific fields. All key naming rules from `MetaObject` apply.",
             "properties": {
                 "io.modelcontextprotocol/contentLanguage": {
-                    "description": "The language of the intended audience of this result, using HTTP\n`Content-Language` syntax and semantics. May be omitted when the result\ncontains no audience-facing language.",
+                    "description": "The language of the intended audience of this result, using HTTP\n`Content-Language` syntax and semantics. May be omitted when the result\ncontains no audience-facing language. A server that ignores the language\npreference MAY omit this field. Omission does not identify any language.",
                     "type": "string"
                 },
                 "io.modelcontextprotocol/serverInfo": {
@@ -3444,7 +3444,7 @@
             "description": "Extends {@link ResultMetaObject} with the subscription-stream identifier carried by a\n{@link SubscriptionsListenResult}. All key naming rules from `MetaObject` apply.",
             "properties": {
                 "io.modelcontextprotocol/contentLanguage": {
-                    "description": "The language of the intended audience of this result, using HTTP\n`Content-Language` syntax and semantics. May be omitted when the result\ncontains no audience-facing language.",
+                    "description": "The language of the intended audience of this result, using HTTP\n`Content-Language` syntax and semantics. May be omitted when the result\ncontains no audience-facing language. A server that ignores the language\npreference MAY omit this field. Omission does not identify any language.",
                     "type": "string"
                 },
                 "io.modelcontextprotocol/serverInfo": {
