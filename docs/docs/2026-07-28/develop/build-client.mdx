@@ -17,9 +17,9 @@ Before you begin, it helps to have gone through our [Build an MCP Server](/docs/
 Before starting, ensure your system meets these requirements:
 
 - macOS, Windows, or Linux computer
-- Latest Python version installed
+- Python 3.11 or higher installed
 - Latest version of `uv` installed
-- You must use the [Python MCP SDK](https://github.com/modelcontextprotocol/python-sdk) 2.0.0 or higher (see the [SDK documentation](https://py.sdk.modelcontextprotocol.io/))
+- You must use the [Python MCP SDK](https://github.com/modelcontextprotocol/python-sdk) 2.4.0 or higher (see the [SDK documentation](https://py.sdk.modelcontextprotocol.io/))
 
 ## Setting Up Your Environment
 
@@ -41,9 +41,6 @@ source .venv/bin/activate
 # Install required packages
 uv add mcp anthropic python-dotenv
 
-# Remove boilerplate files
-rm main.py
-
 # Create our main file
 touch client.py
 ```
@@ -62,9 +59,6 @@ uv venv
 # Install required packages
 uv add mcp anthropic python-dotenv
 
-# Remove boilerplate files
-del main.py
-
 # Create our main file
 new-item client.py
 ```
@@ -73,7 +67,7 @@ new-item client.py
 
 ## Setting Up Your API Key
 
-You'll need an Anthropic API key from the [Anthropic Console](https://console.anthropic.com/settings/keys).
+You'll need an Anthropic API key from the [Claude Console](https://platform.claude.com/keys/api-keys).
 
 Create a `.env` file to store it:
 
@@ -97,190 +91,308 @@ Make sure you keep your `ANTHROPIC_API_KEY` secure!
 
 ### Imports and Setup
 
-First, let's set up our imports and the pieces the rest of the file shares:
+First, let's set up our imports and constants in `client.py`:
 
 ```python
 import asyncio
+import json
+import os
+import signal
 import sys
-
-from mcp import Client, StdioServerParameters
-from mcp.client.stdio import stdio_client
-from mcp_types import TextContent
+from contextlib import AsyncExitStack
 
 from anthropic import Anthropic
 from dotenv import load_dotenv
+from mcp import Client, MCPError, StdioServerParameters
+from mcp_types import CallToolResult, EmbeddedResource, ImageContent, Implementation, TextContent, TextResourceContents
 
 load_dotenv()  # load environment variables from .env
 
-MODEL = "claude-haiku-5-5"
+ANTHROPIC_MODEL = "claude-haiku-5-5"
 # The model thinks adaptively unless told otherwise, and max_tokens caps thinking
 # plus the reply, so leave room for both.
 MAX_TOKENS = 10000
 MAX_TOOL_TURNS = 10
-anthropic = Anthropic()
+SYSTEM_PROMPT = "You are a helpful assistant. Use the available tools when they help answer the question."
+# Image types the Messages API accepts.
+SUPPORTED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 ```
 
-`Client` is the single object your program talks to the server through. Listing the tools, calling one, reading a resource: each of those is a method on it.
+`mcp_types` holds the protocol's types. It is installed along with `mcp`.
+
+### Basic Client Structure
+
+Next, let's create the class that holds the connection and the conversation:
+
+```python
+class MCPClient:
+    def __init__(self):
+        # Initialize session and client objects
+        self.client: Client | None = None
+        self.exit_stack = AsyncExitStack()
+        self._anthropic: Anthropic | None = None
+        self.tools: list[dict] = []
+        self.messages: list[dict] = []
+
+    @property
+    def anthropic(self) -> Anthropic:
+        """Lazy-initialize Anthropic client when needed"""
+        if self._anthropic is None:
+            self._anthropic = Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+        return self._anthropic
+```
+
+`Client` is the single object your program talks to the server through. Listing the tools and calling one are both methods on it. `messages` holds the conversation, so Claude can answer follow-up questions.
+
+The methods in the following sections go inside the `MCPClient` class, so indent them one level when you add them.
 
 ### Server Connection Management
 
-Next, we'll work out which process to launch for a given server script:
+Next, we'll add the method that connects to a server:
 
 ```python
-def server_params(server_script_path: str) -> StdioServerParameters:
-    """Describe the subprocess that runs an MCP server
+async def connect_to_server(self, server_command: list[str]):
+    """Connect to an MCP server
 
     Args:
-        server_script_path: Path to the server script (.py or .js)
+        server_command: The command that starts the server, and its arguments
     """
-    if server_script_path.endswith(".py"):
-        command = "python"
-    elif server_script_path.endswith(".js"):
-        command = "node"
-    else:
-        raise ValueError("Server script must be a .py or .js file")
+    server_params = StdioServerParameters(command=server_command[0], args=server_command[1:])
 
-    return StdioServerParameters(command=command, args=[server_script_path])
+    # Client launches the command itself when given StdioServerParameters.
+    # "auto", the SDK's default, probes server/discover, falling back to the
+    # 2025-11-25 handshake.
+    self.client = await self.exit_stack.enter_async_context(
+        Client(
+            server_params,
+            mode="auto",
+            client_info=Implementation(name="mcp-client-python", version="1.0.0"),
+        )
+    )
+
+    # The tools are listed once, here; this client doesn't follow later changes.
+    response = await self.client.list_tools()
+    self.tools = [
+        {"name": tool.name, "description": tool.description, "input_schema": tool.input_schema}
+        for tool in response.tools
+    ]
+    print(
+        f"\nConnected over protocol {self.client.protocol_version} with tools:",
+        [tool.name for tool in response.tools],
+    )
 ```
 
-`StdioServerParameters` is configuration, not a connection. `stdio_client()` turns it into a stdio transport, and `Client` opens that transport when you enter its `async with` block. We'll do both in `main()`.
+`StdioServerParameters` describes the command that starts the server. Given one, `Client` launches the server as a subprocess, talks to it over stdio, and agrees a protocol version with it. The `AsyncExitStack` keeps the connection open after this method returns, until `cleanup` closes it.
+
+### Converting Tool Results
+
+MCP and the Messages API use different content blocks, so a tool result has to be converted before it goes to Claude. Add this function above the `MCPClient` class:
+
+```python
+def tool_result_content(result: CallToolResult) -> list[dict]:
+    """Translate an MCP tool result into content for an Anthropic tool_result.
+
+    MCP and Anthropic content blocks differ, so each kind is converted. A kind
+    the model cannot take becomes a placeholder rather than vanishing, so the
+    model knows something was there.
+    """
+    content: list[dict] = []
+    for block in result.content:
+        if isinstance(block, TextContent):
+            content.append({"type": "text", "text": block.text})
+        elif isinstance(block, ImageContent) and block.mime_type in SUPPORTED_IMAGE_TYPES:
+            content.append(
+                {
+                    "type": "image",
+                    "source": {"type": "base64", "media_type": block.mime_type, "data": block.data},
+                }
+            )
+        elif isinstance(block, EmbeddedResource) and isinstance(block.resource, TextResourceContents):
+            content.append({"type": "text", "text": block.resource.text})
+        else:
+            content.append({"type": "text", "text": f"[unsupported result type: {block.type}]"})
+
+    content = [block for block in content if block.get("text") != ""]
+    has_text = any(isinstance(block, TextContent) and block.text for block in result.content)
+    if result.structured_content is not None and not has_text:
+        content.append({"type": "text", "text": json.dumps(result.structured_content)})
+
+    return content
+```
+
+Text and supported images are passed on, and a text resource becomes its text. Anything else, such as audio, becomes a placeholder. Empty text is dropped, because the Messages API rejects empty text blocks. If a result has structured content but no text, Claude gets the structured content as JSON.
 
 ### Query Processing Logic
 
 Now let's add the core functionality for processing queries and handling tool calls:
 
 ```python
-async def process_query(client: Client, query: str) -> str:
+async def process_query(self, query: str) -> str:
     """Process a query using Claude and available tools"""
-    messages = [
-        {
-            "role": "user",
-            "content": query
-        }
-    ]
-
-    tool_list = await client.list_tools()
-    available_tools = [{
-        "name": tool.name,
-        "description": tool.description,
-        "input_schema": tool.input_schema
-    } for tool in tool_list.tools]
+    history_length = len(self.messages)
+    self.messages.append({"role": "user", "content": query})
 
     final_text = []
 
-    # Initial Claude API call
-    response = anthropic.messages.create(
-        model=MODEL,
-        max_tokens=MAX_TOKENS,
-        messages=messages,
-        tools=available_tools
-    )
-
-    for _ in range(MAX_TOOL_TURNS):
-        # Process response and collect tool calls
-        tool_uses = []
-        for content in response.content:
-            if content.type == 'text':
-                final_text.append(content.text)
-            elif content.type == 'tool_use':
-                tool_uses.append(content)
-
-        if not tool_uses:
-            return "\n".join(final_text)
-
-        tool_results = []
-        for tool_use in tool_uses:
-            # Execute tool call
-            result = await client.call_tool(tool_use.name, tool_use.input)
-            final_text.append(f"[Calling tool {tool_use.name} with args {tool_use.input}]")
-
-            tool_results.append({
-                "type": "tool_result",
-                "tool_use_id": tool_use.id,
-                "content": "\n".join(
-                    block.text
-                    for block in result.content
-                    if isinstance(block, TextContent)
-                ),
-                "is_error": result.is_error
-            })
-
-        # Replay the assistant turn as returned, then answer all of its
-        # tool calls in a single user message
-        messages.append({"role": "assistant", "content": response.content})
-        messages.append({"role": "user", "content": tool_results})
-
-        # Get next response from Claude
-        response = anthropic.messages.create(
-            model=MODEL,
+    for turn in range(MAX_TOOL_TURNS + 1):
+        response = self.anthropic.messages.create(
+            model=ANTHROPIC_MODEL,
             max_tokens=MAX_TOKENS,
-            messages=messages,
-            tools=available_tools
+            system=SYSTEM_PROMPT,
+            messages=self.messages,
+            tools=self.tools,
         )
 
-    # The turn cap was hit. Keep the last response's text. If it asked for
-    # more tools, say they were not run.
-    final_text.extend(content.text for content in response.content if content.type == 'text')
-    if any(content.type == 'tool_use' for content in response.content):
-        final_text.append(f"[Stopped after {MAX_TOOL_TURNS} tool-use turns]")
+        if response.stop_reason == "refusal":
+            # Drop the refused query so a follow-up doesn't send it again.
+            del self.messages[history_length:]
+            final_text.append("[The model declined to answer; the query is not kept in history]")
+            break
+
+        final_text.extend(content.text for content in response.content if content.type == "text")
+
+        if response.stop_reason == "max_tokens":
+            final_text.append("[Reply cut off at the max_tokens limit]")
+            break
+        if response.stop_reason != "tool_use":
+            # The API rejects an empty assistant message, so an empty reply isn't kept.
+            if response.content:
+                self.messages.append({"role": "assistant", "content": response.content})
+            break
+        if turn == MAX_TOOL_TURNS:
+            final_text.append(f"[Stopped after {MAX_TOOL_TURNS} tool-use turns]")
+            break
+
+        tool_results = []
+        for tool_use in (content for content in response.content if content.type == "tool_use"):
+            final_text.append(f"[Calling tool {tool_use.name} with args {tool_use.input}]")
+            try:
+                # call_tool validates the result against the declared schema.
+                result = await self.client.call_tool(tool_use.name, tool_use.input)
+            except MCPError as error:
+                # A rejected call is the model's mistake to correct, so it goes
+                # back as a failed tool_result rather than ending the query.
+                # Every tool_use still needs a matching result.
+                final_text.append(f"[{tool_use.name} failed: {error}]")
+                tool_results.append(
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": tool_use.id,
+                        "content": f"Tool call {tool_use.name} failed: {error}",
+                        "is_error": True,
+                    }
+                )
+                continue
+
+            # structured_content is data the application can use directly.
+            if isinstance(result.structured_content, list):
+                final_text.append(f"[{tool_use.name} returned {len(result.structured_content)} items]")
+
+            tool_results.append(
+                {
+                    "type": "tool_result",
+                    "tool_use_id": tool_use.id,
+                    "content": tool_result_content(result),
+                    "is_error": bool(result.is_error),
+                }
+            )
+
+        self.messages.append({"role": "assistant", "content": response.content})
+        self.messages.append({"role": "user", "content": tool_results})
+
     return "\n".join(final_text)
 ```
 
-`call_tool` returns a `CallToolResult`. Its `content` is a list of blocks, which is why we narrow to `TextContent` before reading `.text`. A tool that raises does not raise here: it answers with `is_error` set, and passing that flag on lets Claude read the message and try something else.
+The method sends the conversation to Claude and loops while Claude asks for tools. Each turn replays the assistant message exactly as Claude returned it, thinking blocks included, and answers all of its `tool_use` blocks in a single user message. The Messages API rejects a conversation where those two do not line up.
 
-Each turn replays the assistant message exactly as Claude returned it, thinking blocks included, and answers every `tool_use` block of that turn in one user message. The Messages API rejects a conversation where those two do not line up. `tools` goes on every call so Claude can keep calling tools, and the loop runs until Claude answers without one or `MAX_TOOL_TURNS` is reached, at which point the client reports that it stopped.
+`stop_reason` says why Claude stopped, and the client handles each case:
+
+- `tool_use`: Claude wants to call tools. The client runs them and continues the loop, for up to `MAX_TOOL_TURNS` rounds.
+- `max_tokens`: the reply was cut off. The client shows the partial reply, says that it is incomplete, and doesn't keep it in the conversation.
+- `refusal`: Claude declined to answer. The client says so, and removes the query from the conversation.
+- Anything else, usually `end_turn`: the client treats the reply as complete.
+
+Without these checks, a refused or cut-off reply could look like an empty answer.
+
+A tool call can fail in two ways. If the tool itself fails, `call_tool` returns a result with `is_error` set. If the call doesn't go through, for example because the server rejects it or the connection closes, `call_tool` raises an `MCPError`. Both go back to Claude as a failed tool result, so it can correct itself and try again. If a result doesn't match the tool's output schema, `call_tool` raises a different error, which ends the query and is shown to the user.
 
 ### Interactive Chat Interface
 
-Now we'll add the chat loop:
+Now we'll add the chat loop and cleanup functionality:
 
 ```python
-async def chat_loop(client: Client) -> None:
+async def chat_loop(self):
     """Run an interactive chat loop"""
     print("\nMCP Client Started!")
-    print("Type your queries or 'quit' to exit.")
+    print("Type your queries, 'clear' to forget the conversation, or 'quit' to exit.")
 
     while True:
+        # input() blocks, so keep it off the event loop.
         try:
             query = (await asyncio.to_thread(input, "\nQuery: ")).strip()
         except EOFError:
             break
 
-        if query.lower() == 'quit':
+        if query.lower() == "quit":
             break
+        if not query:
+            continue
+        if query.lower() == "clear":
+            self.messages.clear()
+            print("\nConversation cleared.")
+            continue
 
+        history_length = len(self.messages)
         try:
-            response = await process_query(client, query)
+            response = await self.process_query(query)
             print("\n" + response)
         except Exception as e:
-            print(f"\nError: {e}")
+            # Drop the failed query so a follow-up doesn't send it again.
+            del self.messages[history_length:]
+            print(f"\nError: {str(e)}")
+```
+
+```python
+async def cleanup(self):
+    """Clean up resources"""
+    await self.exit_stack.aclose()
 ```
 
 `input()` blocks, so it runs on a worker thread. That keeps the event loop free to service the connection while you type.
 
 ### Main Entry Point
 
-Finally, we'll add the main execution logic:
+Finally, we'll add the main execution logic, outside the class:
 
 ```python
-async def main() -> None:
+async def main():
     if len(sys.argv) < 2:
-        print("Usage: uv run client.py <path_to_server_script>")
+        print("Usage: uv run client.py <server_command> [args...]", file=sys.stderr)
         sys.exit(1)
 
-    async with Client(stdio_client(server_params(sys.argv[1]))) as client:
-        tool_list = await client.list_tools()
-        tool_names = [tool.name for tool in tool_list.tools]
-        print("\nConnected to server with tools:", tool_names)
+    client = MCPClient()
+    try:
+        await client.connect_to_server(sys.argv[1:])
 
-        await chat_loop(client)
+        # Check if we have a valid API key to continue
+        api_key = os.getenv("ANTHROPIC_API_KEY")
+        if not api_key:
+            print("\nNo ANTHROPIC_API_KEY found. To query these tools with Claude, set your API key:")
+            print("  export ANTHROPIC_API_KEY=your-api-key-here")
+            return
+
+        await client.chat_loop()
+    finally:
+        await client.cleanup()
 
 
 if __name__ == "__main__":
+    # Ctrl-C exits at once; otherwise Python waits for the thread blocked in input().
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
     asyncio.run(main())
 ```
 
-That `async with` is the entire connection lifecycle. Entering it launches the server and agrees a protocol version with it; leaving it disconnects and shuts the subprocess down. There is nothing to close by hand.
+Without an API key, the client still connects and lists the server's tools, so you can check the connection first.
 
 You can find the complete `client.py` file [here](https://github.com/modelcontextprotocol/quickstart-resources/blob/main/mcp-client-python/client.py).
 
@@ -288,37 +400,34 @@ You can find the complete `client.py` file [here](https://github.com/modelcontex
 
 ### 1. Client Initialization
 
-- A single `Client` carries the connection, and `async with` is its whole lifecycle
-- There is no connect/close pair to call and nothing to clean up afterwards
-- Configures the Anthropic client for Claude interactions
+- The `MCPClient` class holds the connection, the tool list and the conversation
+- The Anthropic client is created only when it is first needed, so the MCP connection works without an API key
 
 ### 2. Server Connection
 
-- Supports both Python and Node.js servers
-- Validates server script type
-- Launches the server as a subprocess and speaks stdio to it
+- Accepts any command that starts a stdio server, with its arguments
+- Launches the server as a subprocess
+- Uses the newest protocol version that both sides support, falling back to the `2025-11-25` handshake for older servers
 - Lists the available tools once the connection is open
 
 ### 3. Query Processing
 
-- Starts a new conversation for each query
-- Handles Claude's responses and tool calls
+- Keeps the conversation, so follow-up questions work
 - Runs every tool call of a turn, then answers them all in one message
 - Keeps looping while Claude asks for tools, up to `MAX_TOOL_TURNS`
-- Combines results into a coherent response
+- Checks `stop_reason` to report cut-off and refused replies
 
 ### 4. Interactive Interface
 
 - Provides a simple command-line interface
-- Handles user input and displays responses
-- Includes basic error handling
-- Allows graceful exit
+- `clear` starts a new conversation, and `quit` exits
+- A failing query is reported without ending the session
 
 ### 5. Resource Management
 
-- Leaving the `async with` block disconnects and shuts the server subprocess down
-- A failing query is reported without ending the session
-- Typing `quit`, or closing standard input, exits cleanly
+- `cleanup` closes the connection and shuts the server subprocess down
+- `main` calls it in a `finally` block, so it also runs after an error
+- Ctrl-C stops the client at once
 
 ## Common Customization Points
 
@@ -340,22 +449,21 @@ You can find the complete `client.py` file [here](https://github.com/modelcontex
 
 ## Running the Client
 
-To run your client with any MCP server:
+To run your client, pass it the command that starts the server:
 
 ```bash
-uv run client.py path/to/server.py # python server
-uv run client.py path/to/build/index.js # node server
+uv run client.py uv --directory /path/to/server run server.py # Python server
+uv run client.py node /path/to/build/index.js # Node.js server
 ```
 
 <Note>
 
-If you're continuing [the weather tutorial from the server quickstart](https://github.com/modelcontextprotocol/quickstart-resources/tree/main/weather-server-python), your command might look something like this: `uv run client.py .../quickstart-resources/weather-server-python/weather.py`
+If you're continuing [the weather tutorial from the server quickstart](https://github.com/modelcontextprotocol/quickstart-resources/tree/main/weather-server-python), your command might look something like this: `uv run client.py uv --directory .../quickstart-resources/weather-server-python run weather.py`
 
 </Note>
-
 The client will:
 
-1. Connect to the specified server
+1. Start the server and connect to it
 2. List available tools
 3. Start an interactive chat session where you can:
    - Enter queries
@@ -372,8 +480,8 @@ Here's an example of what it should look like if connected to the weather server
 
 When you submit a query:
 
-1. The client gets the list of available tools from the server
-2. Your query is sent to Claude along with tool descriptions
+1. The client adds your query to the conversation
+2. The conversation is sent to Claude along with the tool descriptions
 3. Claude decides which tools (if any) to use
 4. The client executes any requested tool calls through the server
 5. Results are sent back to Claude, and steps 3 to 5 repeat while Claude keeps asking for tools, up to `MAX_TOOL_TURNS`
@@ -383,13 +491,14 @@ When you submit a query:
 ## Best practices
 
 1. **Error Handling**
-   - Check `result.is_error` rather than expecting a failing tool to raise
+   - Check `result.is_error`, because a failing tool returns a result rather than raising
+   - Check `stop_reason`, so a cut-off or refused reply is not mistaken for a complete one
    - Keep the tool loop capped so a query that never settles still returns
    - Provide meaningful error messages
    - Gracefully handle connection issues
 
 2. **Resource Management**
-   - Let the `async with` block own the connection
+   - Always close the connection, for example in a `finally` block
    - Keep it open for as long as you need the server
    - Handle server disconnections
 
@@ -404,25 +513,25 @@ When you submit a query:
 
 ## Troubleshooting
 
-### Server Path Issues
+### Server Command Issues
 
-- Double-check the path to your server script is correct
-- Use the absolute path if the relative path isn't working
+- Run the server command on its own first, to check that it starts
+- Use absolute paths if relative paths aren't working
+- For a Python server that is a `uv` project, use `uv --directory <folder> run <file>`, so that it runs with its own dependencies
 - For Windows users, make sure to use forward slashes (/) or escaped backslashes (\\) in the path
-- Verify the server file has the correct extension (.py for Python or .js for Node.js)
 
-Example of correct path usage:
+Example of correct usage:
 
 ```bash
 # Relative path
-uv run client.py ./server/weather.py
+uv run client.py uv --directory ./weather run weather.py
 
 # Absolute path
-uv run client.py /Users/username/projects/mcp-server/weather.py
+uv run client.py uv --directory /Users/username/projects/weather run weather.py
 
 # Windows path (either format works)
-uv run client.py C:/projects/mcp-server/weather.py
-uv run client.py C:\\projects\\mcp-server\\weather.py
+uv run client.py uv --directory C:/projects/weather run weather.py
+uv run client.py uv --directory C:\\projects\\weather run weather.py
 ```
 
 ### Response Timing
@@ -439,7 +548,7 @@ uv run client.py C:\\projects\\mcp-server\\weather.py
 
 If you see:
 
-- `FileNotFoundError`: Ensure the command (`python`, `node`) is available
+- `FileNotFoundError`: Ensure the command (`uv`, `node`) is available
 - `Connection closed`: Check your server path, and run the server command directly to see whether it starts
 - `Tool execution failed`: Verify the tool's required environment variables are set
 - `Timeout error`: Consider raising `read_timeout_seconds` on the `Client`
@@ -537,7 +646,7 @@ Create a `tsconfig.json` in the root of your project:
 
 ## Setting Up Your API Key
 
-You'll need an Anthropic API key from the [Anthropic Console](https://console.anthropic.com/settings/keys).
+You'll need an Anthropic API key from the [Claude Console](https://platform.claude.com/keys/api-keys).
 
 Create a `.env` file to store it:
 
@@ -1209,7 +1318,7 @@ Verify that everything is set up correctly:
 
 ## Setting up your API key
 
-You'll need an Anthropic API key from the [Anthropic Console](https://console.anthropic.com/settings/keys).
+You'll need an Anthropic API key from the [Claude Console](https://platform.claude.com/keys/api-keys).
 
 Set up your API key:
 
@@ -1635,7 +1744,7 @@ dotnet add package Microsoft.Extensions.AI
 
 ## Setting up your API key
 
-You'll need an Anthropic API key from the [Anthropic Console](https://console.anthropic.com/settings/keys).
+You'll need an Anthropic API key from the [Claude Console](https://platform.claude.com/keys/api-keys).
 
 ```bash
 dotnet user-secrets init
@@ -1856,7 +1965,7 @@ new-item client.rb
 
 ## Setting Up Your API Key
 
-You'll need an Anthropic API key from the [Anthropic Console](https://console.anthropic.com/settings/keys).
+You'll need an Anthropic API key from the [Claude Console](https://platform.claude.com/keys/api-keys).
 
 Create a `.env` file to store it:
 
@@ -2299,7 +2408,7 @@ The [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) crate provides th
 
 ## Setting Up Your API Key
 
-You'll need an Anthropic API key from the [Anthropic Console](https://console.anthropic.com/settings/keys).
+You'll need an Anthropic API key from the [Claude Console](https://platform.claude.com/keys/api-keys).
 
 Create a `.env` file to store it:
 
