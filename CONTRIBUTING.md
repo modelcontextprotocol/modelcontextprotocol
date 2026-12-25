@@ -187,8 +187,9 @@ use the checked title and preserve disclosures and co-author trailers in the bod
 ## AI Contributions
 
 If you are using any kind of AI assistance to contribute to Model Context Protocol, it must be
-disclosed. See [AI_POLICY.md](AI_POLICY.md) for the full policy,
-including disclosure expectations and what we look for in AI-assisted contributions.
+disclosed. See the [AI Contribution Policy](https://modelcontextprotocol.io/community/ai-policy)
+for the full policy, including disclosure expectations and what we look for in AI-assisted
+contributions.
 
 ## License
 
