@@ -200,6 +200,12 @@ The server completes the booking and returns a `CallToolResult`. Its `resultType
 }
 ```
 
+#### When to Use Elicitation
+
+Use tool parameters for input that the model can take from the conversation. Use elicitation when the user has to decide or provide something while the server processes a request, such as confirming a deletion or choosing between two matching customers.
+
+If the client didn't declare the mode that the server needs, return a [`MissingRequiredClientCapabilityError`](/specification/2026-07-28/schema#missingrequiredclientcapabilityerror). If the user declines, cancels, or answers no, don't carry out the action.
+
 #### Example: Holiday Booking Approval
 
 A travel booking server demonstrates elicitation's power through the final booking confirmation process. When a user has selected their ideal vacation package to Barcelona, the server needs to gather final approval and any missing details before proceeding.
