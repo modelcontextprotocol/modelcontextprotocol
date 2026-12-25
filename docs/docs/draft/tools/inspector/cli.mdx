@@ -198,7 +198,7 @@ Discovery from a domain's AI Catalog isn't offered here, because choosing a cata
 
 ### Checking how a card is hosted
 
-`--method server-card/check <target>` runs the [hosting checks](/docs/draft/tools/inspector/web#hosting-checks) and prints a per-check report without connecting to the server. The target is a card URL, an AI Catalog URL (any URL ending in `/.well-known/ai-catalog.json`), or a bare domain, whose catalog is looked up at `https://<domain>/.well-known/ai-catalog.json`. Each card a catalog lists is checked in turn.
+`--method server-card/check <target>` runs the [hosting checks](/docs/draft/tools/inspector/web#hosting-checks) and prints a per-check report without connecting to the server. The target is a card URL, an AI Catalog URL (any URL ending in `/.well-known/ai-catalog.json`), or a bare domain, whose catalog is looked up at `https://<domain>/.well-known/ai-catalog.json`. The first 20 cards a catalog lists are checked in turn, and any beyond them are reported as skipped.
 
 ```bash
 mcp-inspector --cli --method server-card/check https://example.com/mcp/server-card
