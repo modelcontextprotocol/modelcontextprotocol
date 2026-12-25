@@ -426,3 +426,26 @@ body:has(#schema-reference) {
 .extension-matrix td {
   min-width: 0 !important;
 }
+
+/*** Keep inline code in tables from breaking mid-word ***/
+
+/* Mintlify sets word-break: break-word on inline code, which lets an
+   auto-layout table squeeze a column below the width of a single token, so
+   commands, flags and identifiers split mid-word ("@modelcontextprotocol/
+   inspec" / "tor", "--prompt-" / "args"). Resetting word-break alone is not
+   enough, since browsers still break after a hyphen, so keep each inline code
+   span in a table cell on one line. A table that no longer fits scrolls
+   horizontally inside Mintlify's scroll area. */
+#content-area table code:not(pre *) {
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+/* Mintlify also gives every table cell a 150px minimum width. Once code no
+   longer wraps, that minimum on the prose columns is what pushes a table past
+   its container, so drop it in tables that hold inline code, as the extension
+   matrix above does. */
+#content-area table:has(td code) td {
+  min-width: 0;
+}
