@@ -169,7 +169,7 @@ From a catalog you pick one server:
   <img src="/images/inspector/web-server-card-catalog.png" />
 </Frame>
 
-Then configure the remote. A card with several remotes offers a **Remote Selection**. Each input the remote declares becomes a field under **URL Variables** or **Headers**:
+Then configure the remote. The step is one set of collapsible sections, in order: **Validation**, **Remote** (when the card offers several), the remote's inputs, **What will be saved**, **Server name** and **Card JSON**. Each input the remote declares becomes a field under **URL Variables** or **Headers**:
 
 | The card declares       | The form shows                                                                |
 | ----------------------- | ----------------------------------------------------------------------------- |
@@ -180,11 +180,11 @@ Then configure the remote. A card with several remotes offers a **Remote Selecti
 | A fixed `value`         | The header as read-only text, marked "(fixed by the card)".                   |
 | `format` number/boolean | A number input or a switch, converted to the string form the remote expects.  |
 
-**Remote URL** and **Headers set** preview exactly what will be saved and sent. **Validation Results** reports the schema check, the URL that answered, and warnings such as a card fetched over plain HTTP.
+**What will be saved** previews the URL and headers exactly as they will be saved and sent. **Validation** reports the schema check, the URL that answered, and warnings such as a card fetched over plain HTTP, with a count of each kind in its header. When **Add Server** is disabled, the reason is shown beside it. **Server name** defaults to an id derived from the card's name, or to the next free one (`weather-2`) when a server already has that id. **Card JSON** shows the raw card, with a copy button.
 
 The server is saved as an ordinary Streamable HTTP or SSE entry with its URL and headers. The one card-specific thing kept is where the card came from, the `serverCard` field of the [catalog](/docs/2026-07-28/tools/inspector/configuration#catalog-file-format), so the card can be found again. The card itself is never stored.
 
-If you already have the card JSON, paste it into **Import from registry config**, which configures its remotes the same way. **Check a Server Card…**, in the import dialog, runs the [hosting checks](#hosting-checks) on what you typed without connecting.
+If you already have the card JSON, paste it into **Import from registry config** (the first step links to it), which configures its remotes the same way. The first step's **Fetch** is a split button: its arrow switches it to **Check**, which runs the [hosting checks](#hosting-checks) on what you typed without connecting.
 
 <Frame caption="Configuring a card's remote. The region choice and the secret API key are form fields, the fixed header is read-only, and the preview shows the URL and headers that will be saved, with the secret masked.">
   <img src="/images/inspector/web-server-card-import.png" />
@@ -192,9 +192,9 @@ If you already have the card JSON, paste it into **Import from registry config**
 
 ### The card of a connected server
 
-For a Streamable HTTP or SSE connection, **Connection Info** has a **Server Card (SEP-2127)** section. The card comes from the source saved at import or, failing that, from the reserved `<server URL>/server-card`. The **Source** line says which, where the card came from (same origin, or every origin a redirect passed through), whether it was fetched over HTTPS, when, and its `ETag`.
+For a Streamable HTTP or SSE connection, **Connection Info**, whose sections are all collapsible, has a **Server Card** section, with **Run hosting checks** and **Refresh** at its top. The card comes from the source saved at import or, failing that, from the reserved `<server URL>/server-card`. The **Source** line says which, where the card came from (same origin, or every origin a redirect passed through), whether it was fetched over HTTPS, when, and its `ETag`.
 
-Below the card's name, title, version, description and remotes, a table lists every **difference from the live connection**. The live value is authoritative. The comparisons are:
+First, a table lists every **difference from the live connection**. The live value is authoritative. Below it are the card's source, name, title, version, description, remotes and extensions info. The comparisons are:
 
 - **Server info:** the card's `name`, `version`, `title`, `websiteUrl`, `description` and `icons` against the server's `serverInfo`. A modern server may omit `serverInfo`; those fields are then listed as "Not compared, not reported by the server" rather than graded.
 - **Protocol versions:** the card's `supportedProtocolVersions` against `server/discover`'s `supportedVersions` on a modern connection, or against the negotiated version on a legacy one.
@@ -217,7 +217,7 @@ An entry never enables or hides a feature: whether a server supports an extensio
 
 ### Hosting checks
 
-**Run hosting checks** (in the Connection Info section) or **Check a Server Card…** (in the import dialog) opens **Server Card Hosting Checks**: a per-check report on how a card, or a domain's AI Catalog and the first 20 cards it lists, is served. Cards beyond the first 20 are reported as skipped. The grading follows the ext-server-card discovery guidance and, where that leaves a choice, the `sep-2127-server-card` conformance scenario.
+**Run hosting checks** (in the Connection Info section) or **Check** (on the import dialog's split button) opens **Server Card Hosting Checks**: a per-check report on how a card, or a domain's AI Catalog and the first 20 cards it lists, is served. Cards beyond the first 20 are reported as skipped. The grading follows the ext-server-card discovery guidance and, where that leaves a choice, the `sep-2127-server-card` conformance scenario.
 
 | Group                   | Checks                                                                                                                                        |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -228,7 +228,7 @@ An entry never enables or hides a feature: whether a server supports an extensio
 | **Caching**             | `Cache-Control` (`public, max-age=3600`), an `ETag`, and a `304` on revalidation with `If-None-Match`                                         |
 | **Consistency**         | The [differences from the live connection](#the-card-of-a-connected-server). Skipped when nothing is connected.                               |
 
-CORS is checked twice because the backend's probes can read every header and say exactly what is missing, but only a browser enforces CORS, so the browser probe is the ground truth. Failures are graded as requirements, such as a schema error or a missing CORS header. Warnings, such as a wrong media type, plain HTTP or a different `Cache-Control`, are recommendations the host missed. **Requests** lists every request the run made. The same checks, without the browser group, run from the CLI's [`server-card/check`](/docs/2026-07-28/tools/inspector/cli#server-cards).
+CORS is checked twice because the backend's probes can read every header and say exactly what is missing, but only a browser enforces CORS, so the browser probe is the ground truth. Failures are graded as requirements, such as a schema error or a missing CORS header. Warnings, such as a wrong media type, plain HTTP or a different `Cache-Control`, are recommendations the host missed. The checks sit in a **Checks** section whose header totals them, and **Requests** lists every request the run made. The same checks, without the browser group, run from the CLI's [`server-card/check`](/docs/2026-07-28/tools/inspector/cli#server-cards).
 
 <Frame caption="Hosting checks for a connected server's card. Plain HTTP and the two differences from the live server are warnings; every CORS and caching check passes.">
   <img src="/images/inspector/web-server-card-checks.png" />
