@@ -80,6 +80,11 @@ are included in model context.
 To discover available tools, clients send a `tools/list` request. This operation supports
 [pagination](/specification/draft/server/utilities/pagination) and [caching](/specification/draft/server/utilities/caching).
 
+With [language negotiation](/specification/draft/basic#language-negotiation),
+the server can return localized tool titles and descriptions without changing
+the tool names. The following example requests French Canadian and shows a
+localized result for `get_weather`.
+
 **Request:**
 
 ```json
@@ -88,7 +93,12 @@ To discover available tools, clients send a `tools/list` request. This operation
   "id": 1,
   "method": "tools/list",
   "params": {
-    "cursor": "optional-cursor-value"
+    "cursor": "optional-cursor-value",
+    "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {},
+      "io.modelcontextprotocol/acceptLanguage": "fr-CA,fr;q=0.9,en;q=0.5"
+    }
   }
 }
 ```
@@ -104,14 +114,14 @@ To discover available tools, clients send a `tools/list` request. This operation
     "tools": [
       {
         "name": "get_weather",
-        "title": "Weather Information Provider",
-        "description": "Get current weather information for a location",
+        "title": "Météo actuelle",
+        "description": "Obtenir la météo actuelle pour un lieu",
         "inputSchema": {
           "type": "object",
           "properties": {
             "location": {
               "type": "string",
-              "description": "City name or zip code"
+              "description": "Nom de la ville ou code postal"
             }
           },
           "required": ["location"]
@@ -127,7 +137,10 @@ To discover available tools, clients send a `tools/list` request. This operation
     ],
     "nextCursor": "next-page-cursor",
     "ttlMs": 300000,
-    "cacheScope": "public"
+    "cacheScope": "public",
+    "_meta": {
+      "io.modelcontextprotocol/contentLanguage": "fr-CA"
+    }
   }
 }
 ```

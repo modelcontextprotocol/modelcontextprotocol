@@ -97,6 +97,13 @@ export interface RequestMetaObject extends MetaObject {
    */
   "io.modelcontextprotocol/clientCapabilities": ClientCapabilities;
   /**
+   * The user's natural-language preference for this request, using the HTTP
+   * `Accept-Language` field-value grammar.
+   *
+   * @see [Language Negotiation](/specification/draft/basic#language-negotiation)
+   */
+  "io.modelcontextprotocol/acceptLanguage"?: string;
+  /**
    * The desired log level for this request. Optional.
    *
    * If absent, the server MUST NOT send any {@link LoggingMessageNotification | notifications/message}
@@ -118,6 +125,15 @@ export interface RequestMetaObject extends MetaObject {
  * @category Common Types
  */
 export interface NotificationMetaObject extends MetaObject {
+  /**
+   * The language of the intended audience of a localized notification
+   * associated with a request, using HTTP `Content-Language` syntax and semantics.
+   * A server that ignores the language preference MAY omit this field.
+   * Omission does not identify any language.
+   *
+   * @see [Language Negotiation](/specification/draft/basic#language-negotiation)
+   */
+  "io.modelcontextprotocol/contentLanguage"?: string;
   /**
    * Identifies the subscription stream a notification was delivered on. The
    * server MUST include this key on every notification delivered via a
@@ -141,6 +157,15 @@ export interface NotificationMetaObject extends MetaObject {
  * @category Common Types
  */
 export interface ResultMetaObject extends MetaObject {
+  /**
+   * The language of the intended audience of this result, using HTTP
+   * `Content-Language` syntax and semantics. May be omitted when the result
+   * contains no audience-facing language. A server that ignores the language
+   * preference MAY omit this field. Omission does not identify any language.
+   *
+   * @see [Language Negotiation](/specification/draft/basic#language-negotiation)
+   */
+  "io.modelcontextprotocol/contentLanguage"?: string;
   /**
    * Identifies the server software producing the response. Servers SHOULD
    * include this field on every response unless specifically configured not
@@ -245,10 +270,14 @@ export interface Error {
   code: number;
   /**
    * A short description of the error. The message SHOULD be limited to a concise single sentence.
+   * The message MUST NOT be translated in response to language negotiation.
    */
   message: string;
   /**
    * Additional information about the error. The value of this member is defined by the sender (e.g. detailed error information, nested errors etc.).
+   * When carrying `io.modelcontextprotocol/contentLanguage` in `_meta`, `data` MUST be an object.
+   *
+   * @see [Language Negotiation](/specification/draft/basic#language-negotiation)
    */
   data?: unknown;
 }

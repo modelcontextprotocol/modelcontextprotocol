@@ -87,6 +87,11 @@ Servers **MUST NOT** send elicitation requests with modes that are not supported
 Servers **MAY** request information from a user during the processing of a client request, by sending an [`InputRequiredResult`](/specification/draft/basic/patterns/mrtr#inputrequiredresult)
 containing an `elicitation/create` request.
 
+The elicitation message and the `title` and `description` of form schema
+properties are display fields covered by
+[language negotiation](/specification/draft/basic#language-negotiation).
+Form property keys are not translated.
+
 All elicitation requests **MUST** include the following parameters, except that form mode
 requests **MAY** omit `mode`:
 
