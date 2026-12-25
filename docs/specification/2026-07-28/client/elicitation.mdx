@@ -240,6 +240,8 @@ All of these types support optional default values to provide sensible starting 
 
 Note that complex nested structures, arrays other than multi-select enums, and other advanced JSON Schema features are intentionally not supported to simplify client user experience.
 
+To ask only for approval, use `"properties": {}`. The accepted response then has `"content": {}`.
+
 #### Example: Simple Text Request
 
 **Input request (delivered inside [`InputRequiredResult.inputRequests`](/specification/2026-07-28/basic/patterns/mrtr#inputrequests)):**

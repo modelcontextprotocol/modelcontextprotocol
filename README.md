@@ -24,8 +24,9 @@ The Model Context Protocol was created by David Soria Parra ([@dsp](https://gith
 Contributions are made through [working groups](https://modelcontextprotocol.io/community/working-interest-groups)
 and issues:
 
-- **Changes to the specification** are discussed and approved in the relevant working group
-  before a pull request or [SEP](https://modelcontextprotocol.io/community/sep-guidelines) is opened.
+- **Changes that need a [SEP](https://modelcontextprotocol.io/community/sep-guidelines#when-you-need-a-sep)**,
+  such as new protocol features, start in the relevant working group, which agrees to sponsor the SEP before formal review.
+- **Bug fixes, clarifications and other small changes** go in an ordinary pull request.
 - **Pull requests** may only be opened by members of the `modelcontextprotocol` GitHub organization.
 - **Everyone else** can report bugs and problems by
   [opening an issue](https://github.com/modelcontextprotocol/modelcontextprotocol/issues/new/choose)
@@ -35,4 +36,6 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for details.
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+New code and specification contributions are licensed under the Apache License 2.0, and documentation
+contributions (excluding specifications) under CC-BY 4.0. Some earlier contributions remain under the
+MIT License. See [LICENSE](LICENSE) for details.
