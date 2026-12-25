@@ -51,17 +51,17 @@ action:
 
 - **Opening overly-verbose (not human-edited) AI-generated issues.** We treat them as spam.
 - **Posting AI-generated messages in our contributor Discord server.** We have some of the most productive
-human-to-human discussions in this space and have zero-tolerance for AI-generated messages here.
+  human-to-human discussions in this space and have zero-tolerance for AI-generated messages here.
 - **Posting AI-generated comments or replies in public issues, pull requests, or discussions.** We're looking
-at getting good, high-signal feedback, not someone pointing their agent at a PR and asking for a response.
+  at getting good, high-signal feedback, not someone pointing their agent at a PR and asking for a response.
 - **Posting AI-generated multimedia, including but not limited to images, audio, and videos.** This is
-simply not the right place for it.
+  simply not the right place for it.
 
 This prohibition is about _taking part in conversations_ - we all benefit from engaging with
 and learning from humans where it matters the most.
 
 [Maintainers and trusted collaborators](https://modelcontextprotocol.io/community/contributor-ladder) may
-make use AI in contributing to MCP projects, as they have been vetted to both deeply understand the project
+make use of AI in contributing to MCP projects, as they have been vetted to both deeply understand the project
 and have domain expertise to steer AI agents in the right direction. The same disclosure policy applies to them.
 
 Drive-by AI-generated comments will be deleted, and the people who post them banned.
