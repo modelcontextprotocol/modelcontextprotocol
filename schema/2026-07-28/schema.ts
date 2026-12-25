@@ -409,10 +409,9 @@ export interface InternalError extends Error {
  * JSON-RPC 2.0 reserves `-32000` to `-32099` for implementation-defined
  * server errors. MCP partitions that range:
  *
- * - `-32000` to `-32019`: implementation-defined. Existing SDKs and
- *   implementations use codes here for their own purposes; the specification
- *   will never define codes in this sub-range, and receivers must not assign
- *   cross-implementation semantics to them.
+ * - `-32000` to `-32019`: legacy. Existing SDKs and implementations use codes
+ *   here for their own purposes. New codes must not be allocated here, and
+ *   receivers must not assign cross-implementation semantics to them.
  * - `-32020` to `-32099`: reserved for error codes defined by the MCP
  *   specification. Every code allocated here is recorded in this file.
  *   Codes are allocated sequentially starting at `-32020` and proceeding
