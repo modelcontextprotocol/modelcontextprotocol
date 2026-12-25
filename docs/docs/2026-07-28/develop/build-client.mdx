@@ -308,13 +308,13 @@ The method sends the conversation to Claude and loops while Claude asks for tool
 `stop_reason` says why Claude stopped, and the client handles each case:
 
 - `tool_use`: Claude wants to call tools. The client runs them and continues the loop, for up to `MAX_TOOL_TURNS` rounds.
-- `max_tokens`: the reply was cut off. The client shows the partial reply and says that it is incomplete.
+- `max_tokens`: the reply was cut off. The client shows the partial reply, says that it is incomplete, and doesn't keep it in the conversation.
 - `refusal`: Claude declined to answer. The client says so, and removes the query from the conversation.
 - Anything else, usually `end_turn`: the client treats the reply as complete.
 
 Without these checks, a refused or cut-off reply could look like an empty answer.
 
-A tool call can fail in two ways. If the tool itself fails, `call_tool` returns a result with `is_error` set. If the call doesn't go through, for example because the server rejects it or the connection closes, `call_tool` raises an `MCPError`. Both go back to Claude as a failed tool result, so it can correct itself and try again.
+A tool call can fail in two ways. If the tool itself fails, `call_tool` returns a result with `is_error` set. If the call doesn't go through, for example because the server rejects it or the connection closes, `call_tool` raises an `MCPError`. Both go back to Claude as a failed tool result, so it can correct itself and try again. If a result doesn't match the tool's output schema, `call_tool` raises a different error, which ends the query and is shown to the user.
 
 ### Interactive Chat Interface
 
