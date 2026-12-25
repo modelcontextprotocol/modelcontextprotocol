@@ -37,6 +37,8 @@ When the server comes from a file, its per-server settings (headers, timeouts, O
 
 `MCP_CATALOG_PATH` names the default catalog only when the run has no ad-hoc target and no `--config` file, so a shell that exports it can still run one-off ad-hoc or `--config` invocations.
 
+A server that publishes a [Server Card](#server-cards) can also be reached from it with `--server-card <url>`, which fills in the URL and headers.
+
 Later examples abbreviate whichever of these forms you use, along with its `--transport` or `--config`/`--server` flags, as `<server>`.
 
 <Note>
@@ -68,6 +70,7 @@ See [Configuration and flags](/docs/draft/tools/inspector/configuration) for `--
 | `skills/get`               | `--uri`                                                        | Same `--verify` option.                                                                        |
 | `events/list`              | None                                                           | Every event type, across all pages (see [Events](#events)).                                    |
 | `events/poll`              | `--event-name`, plus optional `--event-arg` / `--cursor`       | One poll of one event type.                                                                    |
+| `server-card/check`        | A card URL, an AI Catalog URL or a domain as the target        | Check how a Server Card is hosted, **without connecting** (see [Server Cards](#server-cards)). |
 | `servers/list`             | None                                                           | Read the catalog **without connecting** to anything.                                           |
 | `servers/show`             | `--server`                                                     | Same, for one entry.                                                                           |
 | `servers/add`              | `--server`, plus a positional target or `--server-url`         | Write the catalog without connecting (see [Editing the catalog](#editing-the-catalog)).        |
@@ -168,6 +171,81 @@ mcp-inspector --cli https://example.com/mcp --protocol-era modern \
 
 Push delivery (`events/stream`) is a long-lived subscription, so it isn't a one-shot method; use [`mcpdo events/stream`](/docs/draft/tools/inspector/mcpdo#events) instead.
 
+## Server Cards
+
+A [Server Card](/seps/2127-mcp-server-cards) (SEP-2127) describes a remote server's URL, headers and protocol versions in a JSON document at `<mcp-url>/server-card`. The CLI can connect from one, and can check how one is hosted.
+
+### Connecting from a card
+
+`--server-card <url>` connects to the server a card describes, so its URL and headers don't have to be copied by hand. The URL is a card URL, or an MCP endpoint URL, in which case its reserved `<url>/server-card` is tried. The card's remote replaces `--server-url` and the positional target, so `--server-card` can't be combined with either, nor with `--server`, `--config`, `--catalog`, or a method that makes no connection (`servers/*`, `server-card/check`).
+
+The inputs the remote declares come from two flags:
+
+- **`--header "<name>: <value>"`** fills a header the card leaves for you to fill. Header names match case-insensitively.
+- **`--card-var <key>=<value>`** (repeatable) fills everything else: URL `{var}` templates, and the variables inside a header the card fixes.
+
+```bash
+mcp-inspector --cli --server-card https://example.com/mcp/server-card \
+  --header "X-Api-Key: $API_KEY" --card-var region=eu --method tools/list
+```
+
+- **Invalid input:** a required input that isn't given fails the run with exit `1`, naming every missing input and the flag that gives it. A value outside the card's `choices`, or a `--card-var` the remote doesn't declare, fails the same way. A value the card declares secret is never echoed.
+- **Extra headers:** a `--header` the card doesn't declare is still sent. A `--header` with the same name as a header the card fixes replaces it, and that header's template variables are then not asked for.
+- **Several remotes:** `--transport http` or `--transport sse` picks the first remote of that type; otherwise the first remote is used.
+- **No card:** a card that can't be fetched (a network error, a server error, or no answer within `--connect-timeout`) exits `4` with code `server_card_unavailable`.
+
+Discovery from a domain's AI Catalog isn't offered here, because choosing a catalog entry needs the web client's picker.
+
+### Checking how a card is hosted
+
+`--method server-card/check <target>` runs the [hosting checks](/docs/draft/tools/inspector/web#hosting-checks) and prints a per-check report without connecting to the server. The target is a card URL, an AI Catalog URL (any URL ending in `/.well-known/ai-catalog.json`), or a bare domain, whose catalog is looked up at `https://<domain>/.well-known/ai-catalog.json`. Each card a catalog lists is checked in turn.
+
+```bash
+mcp-inspector --cli --method server-card/check https://example.com/mcp/server-card
+mcp-inspector --cli --method server-card/check example.com --format json
+```
+
+For a local card served over plain HTTP that doesn't expose its `ETag` to browsers, the report reads:
+
+```text
+Server Card hosting checks: http://localhost:3000/mcp/server-card
+11 passed · 1 warning · 1 failed · 1 skipped
+
+Document
+  ✓ Reachable          200 on a plain GET
+  ✓ Schema             Valid against the v1 Server Card schema
+  ✓ Media type         application/mcp-server-card+json
+  ⚠ HTTPS              Served over plain HTTP: local development only
+
+CORS preflight
+  ✓ Status             204
+  ✓ Allow-Origin       *
+  ✓ Allow-Methods      GET, HEAD, OPTIONS
+  ✓ Allow-Headers      content-type, if-none-match (both requested)
+
+CORS on GET
+  ✓ Allow-Origin       *
+  ✗ Expose-Headers     Missing ETag, so browser clients can't revalidate
+
+Caching
+  ✓ Cache-Control      public, max-age=3600
+  ✓ ETag               "880bfa7d"
+  ✓ 304 on revalidate  If-None-Match: "880bfa7d" → 304 Not Modified
+
+Consistency
+  – Live connection    Connect to compare the card with the live server
+
+Requests
+  GET http://localhost:3000/mcp/server-card → 200 · Plain GET
+  OPTIONS http://localhost:3000/mcp/server-card → 204 · CORS preflight
+  GET http://localhost:3000/mcp/server-card → 200 · GET with Origin
+  GET http://localhost:3000/mcp/server-card → 304 · Revalidate
+```
+
+The groups are Document, CORS preflight, CORS on GET, Caching and Consistency. Consistency is always skipped here, because nothing is connected, and the web client's browser probe has no CLI equivalent. A `400`, `404`, `405`, `406` or `410` means no card is offered, and skips the rest.
+
+The run exits `15` (`server_card_check_failed`) when any check fails. Warnings, such as a wrong media type, plain HTTP or a different `Cache-Control`, don't fail it. The report goes to stdout only, so `--output` is refused; redirect stdout instead.
+
 ## Load testing a tool
 
 `--load` calls one tool, or a weighted mix of tools, resources and prompts, repeatedly and concurrently, and prints a latency and error-rate summary in place of a result. [Load testing](/docs/draft/tools/inspector/load-testing) covers every flag, the summary's fields, thresholds for CI and the other run modes.
@@ -190,7 +268,7 @@ Every non-zero exit maps to a stable failure class, so a caller can branch on _w
 | `1`   | The command line was refused (`usage`: a malformed or wrongly typed `--tool-arg`, invalid JSON, a missing, unknown or conflicting flag, an unsupported URL scheme), or something unexpected broke (`error`). A refusal with a more specific code keeps it, such as `store_unavailable` for an unreadable secret store or `events_unsupported`.                                                  |
 | `2`   | No MCP App found on the tool (`--app-info` probe).                                                                                                                                                                                                                                                                                                                                              |
 | `3`   | Authentication failed or is required: a 401/403 or SDK authorization error (`auth_required`), an OAuth error from the authorization server (`oauth_error`, such as a declined consent or `invalid_grant`), no OAuth callback before the deadline (`oauth_timeout`), a declined step-up (`step_up_declined`), or a re-authorization that still lacks the required scopes (`insufficient_scope`). |
-| `4`   | Server unreachable (DNS, connection refused, timeout, `fetch failed`).                                                                                                                                                                                                                                                                                                                          |
+| `4`   | Server unreachable (DNS, connection refused, timeout, `fetch failed`), or a `--server-card` card that couldn't be fetched (`server_card_unavailable`).                                                                                                                                                                                                                                          |
 | `5`   | The server said no: `tools/call` returned `isError: true` (`tool_is_error`), the tool wasn't found (`tool_not_found`), or the server answered with a JSON-RPC error (`server_error`, such as an unknown prompt or a method the server lacks).                                                                                                                                                   |
 | `6`   | `--strict` found an error-severity tool-schema portability problem.                                                                                                                                                                                                                                                                                                                             |
 | `7`   | `--verify` found a skill that violates SEP-2640 (conformance, digest, or size mismatch).                                                                                                                                                                                                                                                                                                        |
@@ -201,6 +279,7 @@ Every non-zero exit maps to a stable failure class, so a caller can branch on _w
 | `12`  | The OAuth destination guard refused a URL (`fetch_refused`): a link-local or cloud-metadata address, a non-http(s) scheme, or a redirect it won't follow. Unlike `4`, a retry repeats it.                                                                                                                                                                                                       |
 | `13`  | `skills/list --verify` had nothing to verify (`skills_empty`): the server returned an empty catalog. Non-zero because "verified" over no skills would be a false pass.                                                                                                                                                                                                                          |
 | `14`  | A stdio server never came up (`server_exited`): its command couldn't be spawned, or it exited before answering. Its own stderr, printed above the envelope, is the diagnosis.                                                                                                                                                                                                                   |
+| `15`  | `server-card/check` found a failing [hosting check](#checking-how-a-card-is-hosted) (`server_card_check_failed`): an unreachable card, a schema error, or missing CORS headers. The report is printed first. Warnings don't fail the run.                                                                                                                                                       |
 | `130` | A `--load` run was interrupted by Ctrl+C or SIGTERM (envelope `code` `interrupted`). The summary of what completed is printed first.                                                                                                                                                                                                                                                            |
 
 On any non-zero exit the CLI also writes a **single JSON line to stderr**:
@@ -216,7 +295,7 @@ On any non-zero exit the CLI also writes a **single JSON line to stderr**:
 }
 ```
 
-The envelope carries `code` and `message` always, plus `cause` (the underlying error, such as a DNS failure), `status` (the HTTP status) and `url` when known. Query-string secrets in a URL are redacted. `code` is a stable name for the failure: `usage`, `auth_required`, `oauth_error`, `unreachable`, `fetch_refused`, `server_exited`, `tool_not_found`, `tool_is_error`, `server_error`, `no_app`, `schema_unportable`, `store_unavailable`, `rate_limited`, or the catch-all `error`, among others.
+The envelope carries `code` and `message` always, plus `cause` (the underlying error, such as a DNS failure), `status` (the HTTP status) and `url` when known. Query-string secrets in a URL are redacted. `code` is a stable name for the failure: `usage`, `auth_required`, `oauth_error`, `unreachable`, `fetch_refused`, `server_exited`, `tool_not_found`, `tool_is_error`, `server_error`, `no_app`, `schema_unportable`, `store_unavailable`, `rate_limited`, `server_card_unavailable`, `server_card_check_failed`, or the catch-all `error`, among others.
 
 Some envelopes lift structured fields out of `message` so a script can branch on them: a `server_error` carries the server's `jsonRpcCode` (and `jsonRpcData` when sent), and an `oauth_error` carries the authorization server's `oauthError` and `oauthErrorDescription`.
 
