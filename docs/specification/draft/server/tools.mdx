@@ -171,6 +171,8 @@ To invoke a tool, clients send a `tools/call` request:
 }
 ```
 
+If the response to a `tools/call` request is lost, the tool may already have run, and calling it again can repeat its effects.
+
 ### Input Required Tool Results
 
 Servers **MAY** respond to `tools/call` with an [`InputRequiredResult`](/specification/draft/basic/patterns/mrtr#inputrequiredresult) to indicate that additional input is needed before the tool call can be completed. This follows the [multi round-trip requests](/specification/draft/basic/patterns/mrtr#multi-round-trip-requests) mechanism.
