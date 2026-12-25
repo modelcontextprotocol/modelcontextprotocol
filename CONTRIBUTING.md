@@ -14,6 +14,7 @@ The following software is required to work on the spec:
 - TypeScript JSON Schema (for generating JSON schema)
 - [Mintlify](https://mintlify.com/) (installed with the npm dependencies)
 - nvm (optional, for managing Node versions)
+- On Windows, [WSL](https://learn.microsoft.com/windows/wsl/install) (schema generation does not work natively)
 
 ### Getting Started
 
