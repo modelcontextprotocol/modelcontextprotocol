@@ -189,7 +189,7 @@ mcp-inspector --cli --server-card https://example.com/mcp/server-card \
   --header "X-Api-Key: $API_KEY" --card-var region=eu --method tools/list
 ```
 
-- **Invalid input:** a required input that isn't given fails the run with exit `1`, naming every missing input and the flag that gives it. A value outside the card's `choices`, or a `--card-var` the remote doesn't declare, fails the same way. A value the card declares secret is never echoed.
+- **Invalid input:** a required input that isn't given fails the run with exit `1`, naming every missing input and the flag that gives it. A value outside the card's `choices`, or a `--card-var` the remote doesn't declare, fails the same way. These errors never echo a value the card declares secret. After that, the resolved URL is reported like any server URL, and an [error envelope](#exit-codes-and-error-envelopes) redacts only query-string secrets, so a secret the card puts in the URL path can appear there.
 - **Extra headers:** a `--header` the card doesn't declare is still sent. A `--header` with the same name as a header the card fixes replaces it, and that header's template variables are then not asked for.
 - **Several remotes:** `--transport http` or `--transport sse` picks the first remote of that type; otherwise the first remote is used.
 - **No card:** a card that can't be fetched (a network error, a server error, or no answer within `--connect-timeout`) exits `4` with code `server_card_unavailable`.
