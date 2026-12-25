@@ -158,6 +158,12 @@ Since Inspector 2.21.0 the web client imports a server from its card, shows a co
 - **A URL** is fetched as a card. If it isn't one, the reserved location `<url>/server-card` is tried once, and the validation results say which URL answered.
 - **A bare domain** (`example.com`) is looked up at `https://example.com/.well-known/ai-catalog.json`. A URL ending in `/.well-known/ai-catalog.json` is read as a catalog too, so a local server's `http://localhost:3000/.well-known/ai-catalog.json` works.
 
+**Fetch** is a split button: its arrow switches it to **Check**, which runs the [hosting checks](#hosting-checks) instead of importing. It is enabled once the field holds a target the selected action accepts.
+
+<Frame caption="The first step, with an MCP server URL entered. Fetch looks the card up at that URL, then at its reserved /server-card location.">
+  <img src="/images/inspector/web-server-card-fetch.png" />
+</Frame>
+
 From a catalog you pick one server:
 
 - **Origins:** each row says where the server is **Listed by** and where it is **Hosted by**, with an **Other domain** badge when the two differ.
@@ -184,7 +190,7 @@ Then configure the remote. The step is one set of collapsible sections, in order
 
 The server is saved as an ordinary Streamable HTTP or SSE entry with its URL and headers. The one card-specific thing kept is where the card came from, the `serverCard` field of the [catalog](/docs/2026-07-28/tools/inspector/configuration#catalog-file-format), so the card can be found again. The card itself is never stored.
 
-If you already have the card JSON, paste it into **Import from registry config** (the first step links to it), which configures its remotes the same way. The first step's **Fetch** is a split button: its arrow switches it to **Check**, which runs the [hosting checks](#hosting-checks) on what you typed without connecting.
+If you already have the card JSON, paste it into **Import from registry config** (the first step links to it), which configures its remotes the same way. **Check**, on the first step's split button, runs the [hosting checks](#hosting-checks) on what you typed without connecting.
 
 <Frame caption="Configuring a card's remote. The region choice and the secret API key are form fields, the fixed header is read-only, and the preview shows the URL and headers that will be saved, with the secret masked.">
   <img src="/images/inspector/web-server-card-import.png" />
