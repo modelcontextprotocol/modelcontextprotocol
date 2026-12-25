@@ -145,6 +145,101 @@ A server with stored OAuth credentials offers **Clear OAuth** in two one-click p
 - **OAuth Redirect**: the **Callback path** the authorization server redirects back to, for a client registration that lists a path other than the default `/oauth/callback`. The resulting redirect URI is shown beneath it.
 - **Webhook receiver (Events)**: the public address of the Inspector's [webhook receiver](#events). This one is not saved: it lasts for the life of the process.
 
+## Server Cards
+
+A [Server Card](/seps/2127-mcp-server-cards) (SEP-2127, `io.modelcontextprotocol/server-card`) is a static JSON document, served as `application/mcp-server-card+json`, that describes a remote MCP server well enough to connect to it before any protocol exchange. It gives the server's name and version and one or more remotes. Each remote has a URL that may contain `{var}` templates, the headers and variables it needs, and the protocol versions it supports. A server publishes its card at `<mcp-url>/server-card`, and a domain can list several in an AI Catalog at `/.well-known/ai-catalog.json`.
+
+Since Inspector 2.21.0 the web client imports a server from its card, shows a connected server's card beside the live connection, and checks how a card is hosted. A card is advisory: wherever it disagrees with the live connection, the live value wins.
+
+### Importing from a card
+
+**Add Servers → Import from Server Card…** takes one input, **Card URL, MCP server URL, or domain**:
+
+- **A URL** is fetched as a card. If it isn't one, the reserved location `<url>/server-card` is tried once, and the validation results say which URL answered.
+- **A bare domain** (`example.com`) is looked up at `https://example.com/.well-known/ai-catalog.json`. A URL ending in `/.well-known/ai-catalog.json` is read as a catalog too, so a local server's `http://localhost:3000/.well-known/ai-catalog.json` works.
+
+**Fetch** is a split button: its arrow switches it to **Check**, which runs the [hosting checks](#hosting-checks) instead of importing. It is enabled once the field holds a target the selected action accepts.
+
+<Frame caption="The first step, with an MCP server URL entered. Fetch looks the card up at that URL, then at its reserved /server-card location.">
+  <img src="/images/inspector/web-server-card-fetch.png" />
+</Frame>
+
+From a catalog you pick one server:
+
+- **Origins:** each row says where the server is **Listed by** and where it is **Hosted by**, with an **Other domain** badge when the two differ.
+- **Duplicates:** entries describing the same remote URL are shown once.
+- **Broken entries:** an entry whose card can't be fetched or validated stays in the list, disabled, with the reason.
+- **No connection yet:** nothing connects from the picker. **Continue** only opens the next step.
+
+<Frame caption="The AI Catalog picker: one row per remote, with where it is listed and where it is hosted. The second entry's card answers 404, so it can't be chosen.">
+  <img src="/images/inspector/web-server-card-catalog.png" />
+</Frame>
+
+Then configure the remote. The step is one set of collapsible sections, in order: **Validation**, **Remote** (when the card offers several), the remote's inputs, **What will be saved**, **Server name** and **Card JSON**. Each input the remote declares becomes a field under **URL Variables** or **Headers**:
+
+| The card declares       | The form shows                                                                |
+| ----------------------- | ----------------------------------------------------------------------------- |
+| `isRequired`            | `*` after the label. **Add Server** stays disabled until the field is filled. |
+| `isSecret`              | A masked field with a reveal toggle. The value is masked in the preview too.  |
+| `choices`               | A select limited to them.                                                     |
+| `default`               | The field, pre-filled.                                                        |
+| A fixed `value`         | The header as read-only text, marked "(fixed by the card)".                   |
+| `format` number/boolean | A number input or a switch, converted to the string form the remote expects.  |
+
+**What will be saved** previews the URL and headers exactly as they will be saved and sent. **Validation** reports the schema check, the URL that answered, and warnings such as a card fetched over plain HTTP, with a count of each kind in its header. When **Add Server** is disabled, the reason is shown beside it. **Server name** defaults to an id derived from the card's name, or to the next free one (`weather-2`) when a server already has that id. **Card JSON** shows the raw card, with a copy button.
+
+The server is saved as an ordinary Streamable HTTP or SSE entry with its URL and headers. The one card-specific thing kept is where the card came from, the `serverCard` field of the [catalog](/docs/draft/tools/inspector/configuration#catalog-file-format), so the card can be found again. The card itself is never stored.
+
+If you already have the card JSON, paste it into **Import from registry config** (the first step links to it), which configures its remotes the same way. **Check**, on the first step's split button, runs the [hosting checks](#hosting-checks) on what you typed without connecting.
+
+<Frame caption="Configuring a card's remote. The region choice and the secret API key are form fields, the fixed header is read-only, and the preview shows the URL and headers that will be saved, with the secret masked.">
+  <img src="/images/inspector/web-server-card-import.png" />
+</Frame>
+
+### The card of a connected server
+
+For a Streamable HTTP or SSE connection, **Connection Info**, whose sections are all collapsible, has a **Server Card** section, with **Run hosting checks** and **Refresh** at its top. The card comes from the source saved at import or, failing that, from the reserved `<server URL>/server-card`. The **Source** line says which, where the card came from (same origin, or every origin a redirect passed through), whether it was fetched over HTTPS, when, and its `ETag`.
+
+First, a table lists every **difference from the live connection**. The live value is authoritative. Below it are the card's source, name, title, version, description, remotes and extensions info. The comparisons are:
+
+- **Server info:** the card's `name`, `version`, `title`, `websiteUrl`, `description` and `icons` against the server's `serverInfo`. A modern server may omit `serverInfo`; those fields are then listed as "Not compared, not reported by the server" rather than graded.
+- **Protocol versions:** the card's `supportedProtocolVersions` against `server/discover`'s `supportedVersions` on a modern connection, or against the negotiated version on a legacy one.
+- **The remote:** the card's remote that matches the connection, whose URL with its `{var}` templates filled equals the connected URL, is compared on transport type. No matching remote is a difference of its own.
+
+A server that doesn't publish a card (`400`, `404`, `405`, `406` or `410`) is shown neutrally, never as a warning: a card is optional. Any other status, or a card that fails validation, is shown as an error. **Card JSON** opens the raw card, and **Refresh** revalidates it. Cards are cached in memory for the card's `max-age`, revalidated with `If-None-Match`, and never polled.
+
+<Frame caption="The Server Card section of Connection Info. The card's version and title disagree with the live server, and its Events entry is untrusted because the card came over plain HTTP.">
+  <img src="/images/inspector/web-server-card-section.png" />
+</Frame>
+
+#### Extensions info and trust
+
+**Extensions info** lists each `extensionsInfo` entry on the card's remotes with a badge.
+
+- **Trusted:** the card came over HTTPS from the remote URL's own origin, with no cross-origin redirect. Only a trusted entry is ever used, as the [Events webhook receiver](#events) uses signing keys.
+- **Untrusted,** with the reason: "Card fetched over HTTP", "Card hosted on another origin", "Redirected from another origin", "Inline catalog entry", or "Remote URL has unfilled variables". An untrusted entry is shown for information and never used.
+
+An entry never enables or hides a feature: whether a server supports an extension is still decided by the capabilities it negotiates.
+
+### Hosting checks
+
+**Run hosting checks** (in the Connection Info section) or **Check** (on the import dialog's split button) opens **Server Card Hosting Checks**: a per-check report on how a card, or a domain's AI Catalog and the first 20 cards it lists, is served. Cards beyond the first 20 are reported as skipped. The grading follows the ext-server-card discovery guidance and, where that leaves a choice, the `sep-2127-server-card` conformance scenario.
+
+| Group                   | Checks                                                                                                                                        |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Document**            | Reachable (a 2xx on a plain `GET`; `400`, `404`, `405`, `406` and `410` mean no card is offered and skip the rest), Schema, Media type, HTTPS |
+| **CORS preflight**      | An `OPTIONS` request with an `Origin`: Status, `Allow-Origin`, `Allow-Methods`, `Allow-Headers`                                               |
+| **CORS on GET**         | A `GET` with an `Origin`: `Allow-Origin`, and `Expose-Headers` including `ETag`                                                               |
+| **CORS (this browser)** | A real `fetch` from the Inspector page: whether the card is readable, and whether the page can read its `ETag`                                |
+| **Caching**             | `Cache-Control` (`public, max-age=3600`), an `ETag`, and a `304` on revalidation with `If-None-Match`                                         |
+| **Consistency**         | The [differences from the live connection](#the-card-of-a-connected-server). Skipped when nothing is connected.                               |
+
+CORS is checked twice because the backend's probes can read every header and say exactly what is missing, but only a browser enforces CORS, so the browser probe is the ground truth. Failures are graded as requirements, such as a schema error or a missing CORS header. Warnings, such as a wrong media type, plain HTTP or a different `Cache-Control`, are recommendations the host missed. The checks sit in a **Checks** section whose header totals them, and **Requests** lists every request the run made. The same checks, without the browser group, run from the CLI's [`server-card/check`](/docs/draft/tools/inspector/cli#server-cards).
+
+<Frame caption="Hosting checks for a connected server's card. Plain HTTP and the two differences from the live server are warnings; every CORS and caching check passes.">
+  <img src="/images/inspector/web-server-card-checks.png" />
+</Frame>
+
 ## Tools
 
 Select a tool to see its description, its input schema rendered as a form, and its annotations. Fill the form and call it; the result renders below with structured content, embedded resources, and images handled natively.
@@ -192,6 +287,8 @@ The Events tab inspects a server's [Events extension](/extensions/events/overvie
 
 For **webhook** delivery the Inspector generates the signing secret (**Copy** and **Regenerate**; it is masked everywhere it is shown, including the Protocol and Network tabs) and can receive deliveries itself at `POST /webhooks/events` on the UI port. A server only delivers to a public `https` address, so run a tunnel to the UI port (`ngrok http 127.0.0.1:6274`, or `cloudflared tunnel --url http://127.0.0.1:6274`) and give its URL with `--webhook-public-address` or `MCP_WEBHOOK_PUBLIC_ADDRESS`, or in **Client Settings → Webhook receiver (Events)**. The subscribe form's **Use the Inspector's receiver** then fills in the callback. Until a public address is set, the form shows **Set a public address…** instead. Changing the address does not move existing subscriptions; unsubscribe and subscribe again.
 
+A server can also sign each delivery with ed25519 (a `v1a,` signature) and publish the public keys in its [Server Card](#server-cards), under `extensionsInfo["io.modelcontextprotocol/events"].webhooks`. With **Use the Inspector's receiver**, the subscribe form shows the keys (by `kid`) and any egress IP ranges when the card is [trusted](#extensions-info-and-trust), or says why they aren't used. Each delivery to the receiver then carries a badge in the occurrence log: **v1a verified**, **v1a failed**, **v1a absent**, or **v1a not checked**. The badge is informational: the `v1,` HMAC over the Inspector's secret stays the authority, so a delivery is never refused on its `v1a,` result, and egress ranges are shown but not enforced.
+
 <Warning>
   A tunnel forwards the whole port. With the default settings and `--web`, a
   request arriving under the tunnel's hostname reaches only the webhook receiver
@@ -222,7 +319,7 @@ See [Recipes](/docs/draft/tools/inspector/recipes#reviewing-an-mcp-app) for the 
 The three tabs show the same traffic at different levels of detail:
 
 - **Protocol**: the JSON-RPC transcript. Requests paired with responses, notifications inline, [MRTR](/docs/draft/tools/inspector/protocol-eras#multi-round-tool-results-mrtr) rounds grouped as one conversation, and spec errors rendered by class.
-- **Network**: the HTTP layer, for SSE and Streamable HTTP servers. Status codes, request and response headers, and bodies. On modern connections the standardized `Mcp-*` headers are highlighted and sentinel values decoded.
+- **Network**: the HTTP layer, for SSE and Streamable HTTP servers. Status codes, request and response headers, and bodies. On modern connections the standardized `Mcp-*` headers are highlighted and sentinel values decoded. Server Card and AI Catalog requests are listed under their own `discovery` category, beside `auth` and `transport`.
 - **Console**: the connected stdio server process's `stderr`, which is where most stdio servers put their own diagnostics.
 
 Credential values in Network headers and bodies are shown as `••••••••` behind a **Reveal** toggle, per body and per headers table; the log itself keeps them as sent. **Export** writes redacted copies. A URL's credential query parameters, webhook signing secrets, and truncated JSON bodies are removed when the entry is captured, so they cannot be revealed. Protocol and Console otherwise show traffic as sent. Entries can be cleared or exported.
