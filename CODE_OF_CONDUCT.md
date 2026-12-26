@@ -127,7 +127,7 @@ community.
 ## Appeals
 
 If you believe an enforcement action taken against you was made in error, you may appeal
-it by emailing appeals@modelcontextprotocol.io. This channel exists specifically for
+it by emailing `appeals@modelcontextprotocol.io`. This channel exists specifically for
 appealing Code of Conduct enforcement actions, including organization-level bans.
 
 Because appeals are handled over email rather than on GitHub, you can reach the team even
@@ -145,6 +145,12 @@ Appeals are reviewed by the moderation and lead maintainer team. While we will m
 effort to respond to appeals filed in good faith, bandwidth constraints mean we may not
 be able to respond to every appeal. We will only review one appeal per enforcement action,
 so please be thorough when submitting your appeal.
+
+>[!NOTE]
+>If your account has been banned or otherwise restricted for non-compliance with the
+>[AI Contributions Policy](https://modelcontextprotocol.io/community/ai-policy) and you
+>submit an AI-generated appeal, the ban will remain in place and no further consideration
+>will be offered to the impacted account(s).
 
 ## Attribution
 
