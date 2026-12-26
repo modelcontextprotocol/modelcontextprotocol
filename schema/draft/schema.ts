@@ -2,6 +2,7 @@
 
 /**
  * @category Common Types
+ * @TJS-type ["string", "number", "boolean", "null", "object", "array"]
  */
 export type JSONValue =
   string | number | boolean | null | JSONObject | JSONArray;
@@ -334,6 +335,9 @@ export interface ParseError extends Error {
  *
  * @see {@link https://www.jsonrpc.org/specification#error_object | JSON-RPC 2.0 Error Object}
  *
+ * @example Missing method
+ * {@includeCode ./examples/InvalidRequestError/missing-method.json}
+ *
  * @category Errors
  */
 export interface InvalidRequestError extends Error {
@@ -367,7 +371,6 @@ export interface MethodNotFoundError extends Error {
  * - **Prompts**: Unknown prompt name or missing required arguments
  * - **Pagination**: Invalid or expired cursor values
  * - **Logging** (deprecated): Invalid log level
- * - **Elicitation**: Server requests an elicitation mode not declared in client capabilities
  * - **Sampling** (deprecated): Missing tool result or tool results mixed with other content
  *
  * @see {@link https://www.jsonrpc.org/specification#error_object | JSON-RPC 2.0 Error Object}
@@ -850,7 +853,7 @@ export interface ServerCapabilities {
      */
     subscribe?: boolean;
     /**
-     * Whether this server supports notifications for changes to the resource list.
+     * Whether this server supports notifications for changes to the resource list or the resource template list.
      */
     listChanged?: boolean;
   };
@@ -885,6 +888,12 @@ export interface ServerCapabilities {
 
 /**
  * An optionally-sized icon that can be displayed in a user interface.
+ *
+ * @example Sized PNG icon
+ * {@includeCode ./examples/Icon/sized-png-icon.json}
+ *
+ * @example Scalable SVG icon for dark theme
+ * {@includeCode ./examples/Icon/scalable-svg-icon-for-dark-theme.json}
  *
  * @category Common Types
  */
@@ -971,6 +980,9 @@ export interface BaseMetadata {
 
 /**
  * Describes the MCP implementation.
+ *
+ * @example Server implementation with icon
+ * {@includeCode ./examples/Implementation/server-implementation-with-icon.json}
  *
  * @category `server/discover`
  */
@@ -1247,7 +1259,7 @@ export interface ReadResourceResultResponse extends JSONRPCResultResponse {
 }
 
 /**
- * An optional notification from the server to the client, informing it that the list of resources it can read from has changed. This is only delivered on a {@link SubscriptionsListenRequest | subscriptions/listen} stream when the client requested it via the `resourcesListChanged` filter field.
+ * An optional notification from the server to the client, informing it that the list of resources or resource templates it can read from has changed. This is only delivered on a {@link SubscriptionsListenRequest | subscriptions/listen} stream when the client requested it via the `resourcesListChanged` filter field.
  *
  * @example Resources list changed
  * {@includeCode ./examples/ResourceListChangedNotification/resources-list-changed.json}
@@ -1680,6 +1692,9 @@ export interface Prompt extends BaseMetadata, Icons {
 /**
  * Describes an argument that a prompt can accept.
  *
+ * @example Required argument with title
+ * {@includeCode ./examples/PromptArgument/required-argument-with-title.json}
+ *
  * @category `prompts/list`
  */
 export interface PromptArgument extends BaseMetadata {
@@ -1705,6 +1720,9 @@ export type Role = "user" | "assistant";
  *
  * This is similar to {@link SamplingMessage}, but also supports the embedding of
  * resources from the MCP server.
+ *
+ * @example User message with text content
+ * {@includeCode ./examples/PromptMessage/user-message-with-text-content.json}
  *
  * @category `prompts/get`
  */
@@ -1825,8 +1843,8 @@ export interface CallToolResult extends Result {
   /**
    * An optional JSON value that represents the structured result of the tool call.
    *
-   * This can be any JSON value (object, array, string, number, boolean, or null)
-   * that conforms to the tool's outputSchema if one is defined.
+   * This can be any JSON value (object, array, string, number, boolean, or null).
+   * If the tool defines an outputSchema, the value conforms to it unless `isError` is `true`.
    */
   structuredContent?: unknown;
 
@@ -2167,12 +2185,12 @@ export interface CreateMessageRequestParams {
   metadata?: JSONObject;
   /**
    * Tools that the model may use during generation.
-   * The client MUST return an error if this field is provided but {@link ClientCapabilities.sampling.tools} is not declared.
+   * Servers MUST NOT provide this field unless the client declares {@link ClientCapabilities.sampling.tools}.
    */
   tools?: Tool[];
   /**
    * Controls how the model uses tools.
-   * The client MUST return an error if this field is provided but {@link ClientCapabilities.sampling.tools} is not declared.
+   * Servers MUST NOT provide this field unless the client declares {@link ClientCapabilities.sampling.tools}.
    * Default is `{ mode: "auto" }`.
    */
   toolChoice?: ToolChoice;
@@ -2293,6 +2311,9 @@ export type SamplingMessageContentBlock =
 
 /**
  * Optional annotations for the client. The client can use annotations to inform how objects are used or displayed
+ *
+ * @example Annotations for user audience
+ * {@includeCode ./examples/Annotations/annotations-for-user-audience.json}
  *
  * @category Common Types
  */
@@ -3161,6 +3182,9 @@ export type EnumSchema =
  * @example Input multiple fields
  * {@includeCode ./examples/ElicitResult/input-multiple-fields.json}
  *
+ * @example Input a fractional number
+ * {@includeCode ./examples/ElicitResult/input-fractional-number.json}
+ *
  * @example Accept URL mode (no content)
  * {@includeCode ./examples/ElicitResult/accept-url-mode-no-content.json}
  *
@@ -3179,6 +3203,14 @@ export interface ElicitResult {
    * The submitted form data, only present when action is `"accept"` and mode was `"form"`.
    * Contains values matching the requested schema.
    * Omitted for out-of-band mode responses.
+   *
+   * @TJS-type object
+   * @additionalProperties {
+   *   "anyOf": [
+   *     { "type": "array", "items": { "type": "string" } },
+   *     { "type": ["string", "number", "boolean"] }
+   *   ]
+   * }
    */
   content?: { [key: string]: string | number | boolean | string[] };
 

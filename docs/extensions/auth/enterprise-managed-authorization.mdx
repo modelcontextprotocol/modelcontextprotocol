@@ -81,7 +81,7 @@ Key aspects of the flow:
 
 3. **Policy enforcement**: The IdP evaluates access policies (group membership, role assignments, conditional access rules) before issuing tokens. Employees who lack authorization receive an appropriate error — the MCP client never receives a token for unauthorized servers.
 
-4. **Centralized revocation**: Revoking an employee's access to MCP servers happens at the IdP level, taking effect immediately across all MCP clients. No per-client, per-server revocation needed.
+4. **Centralized revocation**: When an administrator revokes an employee's access, the IdP stops issuing ID-JAGs for that employee to any MCP client. Access tokens already issued keep working until they expire or are revoked.
 
 ## Implementation guide
 
@@ -112,7 +112,7 @@ To support Enterprise-Managed Authorization, your client must:
 
 2. **Support SSO** — users should authenticate to the MCP Client using the enterprise IdP. Save the Identity Assertion (either an OpenID ID Token or SAML assertion) issued during login for later use.
 
-3. **Handle ID-JAGs** — when the server indicates that enterprise-managed auth is required, request an ID-JAG from the enterprise IdP's token endpoint using the previously obtained Identity Assertion. This is a Token Exchange ([RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693)) request with these parameters:
+3. **Handle ID-JAGs** — request an ID-JAG from the enterprise IdP's token endpoint using the previously obtained Identity Assertion. This is a Token Exchange ([RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693)) request with these parameters:
    - `requested_token_type`: `urn:ietf:params:oauth:token-type:id-jag`
    - `subject_token` and `subject_token_type`: the Identity Assertion and its type. SAML clients can instead exchange the assertion for a Refresh Token and send that.
    - `audience`: the issuer identifier of the MCP Authorization Server
@@ -126,19 +126,21 @@ To support Enterprise-Managed Authorization, your client must:
 
 ### For MCP servers
 
-To require enterprise-managed authorization:
+To support enterprise-managed authorization:
 
-1. **Declare the extension** in your server's authorization metadata, indicating that clients must use the enterprise-managed flow.
+1. **Use an authorization server that accepts ID-JAGs**. See [Implementation support](#implementation-support).
 
 2. **Integrate with IdP admin APIs** (optional) — publish your server's resource descriptor so enterprise administrators can configure access policies in their IdP admin console.
 
 ### For MCP Authorization Servers
 
-1. **Validate ID-JAGs** issued by the enterprise IdP. This typically means validating JWT signatures against the IdP's JWKS endpoint and checking the token's audience, issuer, and expiration.
+1. **Advertise support**: add `urn:ietf:params:oauth:grant-profile:id-jag` to `authorization_grant_profiles_supported` and `urn:ietf:params:oauth:grant-type:jwt-bearer` to `grant_types_supported` in your metadata.
 
-2. **Map IdP claims to permissions** — ID-JAG tokens carry claims (scope and resource information) that your server uses to determine who the employee is and what the employee can access. Define your authorization logic based on these claims.
+2. **Validate ID-JAGs** issued by the enterprise IdP. This typically means validating JWT signatures against the IdP's JWKS endpoint and checking the token's audience, issuer, and expiration.
 
-3. **Handle Account Linking** - ID-JAG tokens will always contain a subject claim and may additionally contain an email claim that can be used to link the enterprise identity to an existing account in your system. Use the subject claim as the primary stable identifier for the user, and fall back to the email claim for matching against pre-existing accounts that were created before enterprise-managed authorization was configured.
+3. **Map IdP claims to permissions** — ID-JAG tokens carry claims (scope and resource information) that your server uses to determine who the employee is and what the employee can access. Define your authorization logic based on these claims.
+
+4. **Handle Account Linking** - ID-JAG tokens will always contain a subject claim and may additionally contain an email claim that can be used to link the enterprise identity to an existing account in your system. Use the subject claim as the primary stable identifier for the user, and fall back to the email claim for matching against pre-existing accounts that were created before enterprise-managed authorization was configured.
 
 ## Client support
 
