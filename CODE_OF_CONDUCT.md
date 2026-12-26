@@ -146,11 +146,11 @@ effort to respond to appeals filed in good faith, bandwidth constraints mean we 
 be able to respond to every appeal. We will only review one appeal per enforcement action,
 so please be thorough when submitting your appeal.
 
->[!NOTE]
->If your account has been banned or otherwise restricted for non-compliance with the
->[AI Contributions Policy](https://modelcontextprotocol.io/community/ai-policy) and you
->submit an AI-generated appeal, the ban will remain in place and no further consideration
->will be offered to the impacted account(s).
+> [!NOTE]
+> If your account has been banned or otherwise restricted for non-compliance with the
+> [AI Contributions Policy](https://modelcontextprotocol.io/community/ai-policy) and you
+> submit an AI-generated appeal, the ban will remain in place and no further consideration
+> will be offered to the impacted account(s).
 
 ## Attribution
 

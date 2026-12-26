@@ -563,7 +563,6 @@ Consider a personalized AI travel planner application, with three connected serv
    Using this context, the model then follows the prompt provided by the Travel Server. The AI application exposes the tools from all three servers to the model, so a prompt from the Travel Server can lead the model to call `checkWeather` on the Weather Server.
 
    As a result, the model calls a series of tools:
-
    - `searchFlights` (from Travel Server) - Queries airlines for New York to Barcelona flights
    - `searchHotels` (from Travel Server) - Finds hotels within the specified budget
    - `checkWeather` (from Weather Server) - Retrieves climate forecasts for travel dates
