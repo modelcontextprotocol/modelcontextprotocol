@@ -897,7 +897,7 @@ console.error("Weather MCP Server running on stdio");
 
 `serveStdio` negotiates the protocol revision with each client, so the same server answers both 2026-07-28 clients and clients that still open with the 2025-era `initialize` handshake. It calls `buildServer()` whenever it needs an instance, including once for a `server/discover` probe that is discarded if the client falls back to `initialize`, which is why the factory returns a new `McpServer` on every call. Wiring the server by hand with `server.connect(new StdioServerTransport())` still compiles, but a server started that way only serves 2025-era clients.
 
-Make sure to run `npm run build` to build your server! This is a very important step in getting your server to connect.
+Your server is complete! Make sure to run `npm run build` to build it. This is a very important step in getting your server to connect.
 
 To check that the server answers 2026-07-28 clients, list its tools with the [Inspector CLI](/docs/draft/tools/inspector/cli) in the `modern` [protocol era](/docs/draft/tools/inspector/protocol-eras):
 
@@ -956,7 +956,9 @@ In this case, we'll add our single weather server like so:
   "mcpServers": {
     "weather": {
       "command": "node",
-      "args": ["C:\\PATH\\TO\\PARENT\\FOLDER\\weather\\build\\index.js"]
+      "args": [
+        "C:\\ABSOLUTE\\PATH\\TO\\PARENT\\FOLDER\\weather\\build\\index.js"
+      ]
     }
   }
 }
@@ -964,10 +966,22 @@ In this case, we'll add our single weather server like so:
 
 </CodeGroup>
 
+<Warning>
+
+You may need to put the full path to the `node` executable in the `command` field. You can get this by running `which node` on macOS/Linux or `where node` on Windows.
+
+</Warning>
+
+<Note>
+
+Make sure you pass in the absolute path to your server. You can get this by running `pwd` on macOS/Linux or `cd` on Windows Command Prompt. On Windows, remember to use double backslashes (`\\`) or forward slashes (`/`) in the JSON path.
+
+</Note>
+
 This tells Claude for Desktop:
 
 1. There's an MCP server named "weather"
-2. Launch it by running `node /ABSOLUTE/PATH/TO/PARENT/FOLDER/weather/build/index.js`
+2. To launch it by running `node /ABSOLUTE/PATH/TO/PARENT/FOLDER/weather/build/index.js`
 
 Save the file, and restart **Claude for Desktop**.
 
