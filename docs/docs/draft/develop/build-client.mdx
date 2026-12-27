@@ -564,9 +564,9 @@ If you see:
 Before starting, ensure your system meets these requirements:
 
 - macOS, Windows, or Linux computer
-- Node.js 20 or higher installed
+- Node.js 24 or higher installed
 - Latest version of `npm` installed
-- Anthropic API key (Claude)
+- You must use the [TypeScript MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) 2.0.0 or higher (see the [SDK documentation](https://ts.sdk.modelcontextprotocol.io/v2/))
 
 ## Setting Up Your Environment
 
@@ -651,7 +651,7 @@ You'll need an Anthropic API key from the [Claude Console](https://platform.clau
 Create a `.env` file to store it:
 
 ```bash
-echo "ANTHROPIC_API_KEY=<your key here>" > .env
+echo "ANTHROPIC_API_KEY=your-api-key-goes-here" > .env
 ```
 
 Add `.env` to your `.gitignore`:
@@ -668,82 +668,93 @@ Make sure you keep your `ANTHROPIC_API_KEY` secure!
 
 ## Creating the Client
 
-### Basic Client Structure
+### Imports and Setup
 
-First, let's set up our imports and create the basic client class in `index.ts`:
+First, let's set up our imports and constants in `index.ts`:
 
 ```typescript
-import { Anthropic } from "@anthropic-ai/sdk";
-import {
-  ContentBlockParam,
-  MessageParam,
-  Tool,
-  ToolResultBlockParam,
-  ToolUseBlock,
-} from "@anthropic-ai/sdk/resources/messages/messages.mjs";
-import { Client } from "@modelcontextprotocol/client";
+import Anthropic from "@anthropic-ai/sdk";
+
+import { Client, ProtocolError } from "@modelcontextprotocol/client";
+import type { CallToolResult } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import readline from "readline/promises";
+
 import dotenv from "dotenv";
 
-dotenv.config();
+dotenv.config({ quiet: true }); // load environment variables from .env
 
-const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
-if (!ANTHROPIC_API_KEY) {
-  throw new Error("ANTHROPIC_API_KEY is not set");
-}
-
-const MODEL = "claude-haiku-5-5";
-// The model thinks adaptively unless told otherwise, and max_tokens caps
-// thinking plus the reply, so leave room for both.
+const ANTHROPIC_MODEL = "claude-haiku-5-5";
+// The model thinks adaptively unless told otherwise, and max_tokens caps thinking
+// plus the reply, so leave room for both.
 const MAX_TOKENS = 10000;
 const MAX_TOOL_TURNS = 10;
+const SYSTEM_PROMPT =
+  "You are a helpful assistant. Use the available tools when they help answer the question.";
 
+type ImageMediaType = Anthropic.Base64ImageSource["media_type"];
+// Image types the Messages API accepts.
+const SUPPORTED_IMAGE_TYPES = new Set<string>([
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+] satisfies ImageMediaType[]);
+```
+
+### Basic Client Structure
+
+Next, let's create the class that holds the connection and the conversation:
+
+```typescript
 class MCPClient {
   private mcp: Client;
-  private anthropic: Anthropic;
+  private _anthropic: Anthropic | null = null;
   private transport: StdioClientTransport | null = null;
-  private tools: Tool[] = [];
+  private tools: Anthropic.Tool[] = [];
+  private messages: Anthropic.MessageParam[] = [];
 
   constructor() {
-    this.anthropic = new Anthropic({
-      apiKey: ANTHROPIC_API_KEY,
-    });
     // 'auto' probes server/discover, falling back to the 2025-11-25 handshake.
     // The SDK's default is 'legacy'.
     this.mcp = new Client(
-      { name: "mcp-client-cli", version: "1.0.0" },
+      { name: "mcp-client-typescript", version: "1.0.0" },
       { versionNegotiation: { mode: "auto" } },
     );
   }
-  // methods will go here
+
+  private get anthropic(): Anthropic {
+    // Lazy-initialize Anthropic client when needed
+    return (this._anthropic ??= new Anthropic({
+      apiKey: process.env.ANTHROPIC_API_KEY,
+    }));
+  }
 }
 ```
 
+`Client` is the single object your program talks to the server through. Listing the tools and calling one are both methods on it. `messages` holds the conversation, so Claude can answer follow-up questions.
+
+The methods in the following sections go inside the `MCPClient` class, so indent them one level when you add them.
+
 ### Server Connection Management
 
-Next, we'll implement the method to connect to an MCP server:
+Next, we'll add the method that connects to a server:
 
 ```typescript
-async connectToServer(serverScriptPath: string) {
+async connectToServer(serverCommand: string[]) {
+  /**
+   * Connect to an MCP server
+   *
+   * @param serverCommand - The command that starts the server, and its arguments
+   */
   try {
-    const isJs = serverScriptPath.endsWith(".js");
-    const isPy = serverScriptPath.endsWith(".py");
-    if (!isJs && !isPy) {
-      throw new Error("Server script must be a .js or .py file");
-    }
-    const command = isPy
-      ? process.platform === "win32"
-        ? "python"
-        : "python3"
-      : process.execPath;
-
     this.transport = new StdioClientTransport({
-      command,
-      args: [serverScriptPath],
+      command: serverCommand[0],
+      args: serverCommand.slice(1),
     });
     await this.mcp.connect(this.transport);
 
+    // The tools are listed once, here; this client doesn't follow later changes.
     const toolsResult = await this.mcp.listTools();
     this.tools = toolsResult.tools.map((tool) => {
       return {
@@ -754,7 +765,7 @@ async connectToServer(serverScriptPath: string) {
     });
     console.log(
       "Connected to server with tools:",
-      this.tools.map(({ name }) => name)
+      this.tools.map(({ name }) => name),
     );
   } catch (e) {
     console.log("Failed to connect to MCP server: ", e);
@@ -763,98 +774,184 @@ async connectToServer(serverScriptPath: string) {
 }
 ```
 
+`StdioClientTransport` takes the command that starts the server. `connect` launches the server as a subprocess, talks to it over stdio, and agrees a protocol version with it. The connection stays open until `cleanup` closes it.
+
+### Converting Tool Results
+
+MCP and the Messages API use different content blocks, so a tool result has to be converted before it goes to Claude. Add this function above the `MCPClient` class:
+
+```typescript
+/**
+ * Translate an MCP tool result into content for an Anthropic tool_result.
+ *
+ * MCP and Anthropic content blocks differ, so each kind is converted. A kind
+ * the model cannot take becomes a placeholder rather than vanishing, so the
+ * model knows something was there.
+ */
+function toolResultContent(
+  result: CallToolResult,
+): Array<Anthropic.TextBlockParam | Anthropic.ImageBlockParam> {
+  let content: Array<Anthropic.TextBlockParam | Anthropic.ImageBlockParam> = [];
+  for (const block of result.content) {
+    if (block.type === "text") {
+      content.push({ type: "text", text: block.text });
+    } else if (
+      block.type === "image" &&
+      SUPPORTED_IMAGE_TYPES.has(block.mimeType)
+    ) {
+      content.push({
+        type: "image",
+        source: {
+          type: "base64",
+          media_type: block.mimeType as ImageMediaType,
+          data: block.data,
+        },
+      });
+    } else if (block.type === "resource" && "text" in block.resource) {
+      content.push({ type: "text", text: block.resource.text });
+    } else {
+      content.push({
+        type: "text",
+        text: `[unsupported result type: ${block.type}]`,
+      });
+    }
+  }
+
+  content = content.filter(
+    (block) => block.type !== "text" || block.text !== "",
+  );
+  if (
+    result.structuredContent !== undefined &&
+    !result.content.some((block) => block.type === "text" && block.text !== "")
+  ) {
+    content.push({
+      type: "text",
+      text: JSON.stringify(result.structuredContent),
+    });
+  }
+
+  return content;
+}
+```
+
+Text and supported images are passed on, and a text resource becomes its text. Anything else, such as audio, becomes a placeholder. Empty text is dropped, because the Messages API rejects empty text blocks. If a result has structured content but no text, Claude gets the structured content as JSON.
+
 ### Query Processing Logic
 
 Now let's add the core functionality for processing queries and handling tool calls:
 
 ```typescript
 async processQuery(query: string) {
-  const messages: MessageParam[] = [
-    {
-      role: "user",
-      content: query,
-    },
-  ];
-
-  let response = await this.anthropic.messages.create({
-    model: MODEL,
-    max_tokens: MAX_TOKENS,
-    messages,
-    tools: this.tools,
-  });
-
+  /**
+   * Process a query using Claude and available tools
+   *
+   * @param query - The user's input query
+   * @returns Processed response as a string
+   */
+  const historyLength = this.messages.length;
+  this.messages.push({ role: "user", content: query });
   const finalText: string[] = [];
 
-  for (let turn = 0; turn < MAX_TOOL_TURNS; turn++) {
-    const toolUses: ToolUseBlock[] = [];
+  for (let turn = 0; turn <= MAX_TOOL_TURNS; turn++) {
+    const response = await this.anthropic.messages.create({
+      model: ANTHROPIC_MODEL,
+      max_tokens: MAX_TOKENS,
+      system: SYSTEM_PROMPT,
+      messages: this.messages,
+      tools: this.tools,
+    });
+
+    if (response.stop_reason === "refusal") {
+      // Drop the refused query so a follow-up doesn't send it again.
+      this.messages.length = historyLength;
+      finalText.push("[The model declined to answer; the query is not kept in history]");
+      break;
+    }
 
     for (const block of response.content) {
-      if (block.type === "text") {
-        finalText.push(block.text);
-      } else if (block.type === "tool_use") {
-        toolUses.push(block);
+      if (block.type === "text") finalText.push(block.text);
+    }
+
+    if (response.stop_reason === "max_tokens") {
+      finalText.push("[Reply cut off at the max_tokens limit]");
+      break;
+    }
+    if (response.stop_reason !== "tool_use") {
+      // The API rejects an empty assistant message, so an empty reply isn't kept.
+      if (response.content.length > 0) {
+        this.messages.push({ role: "assistant", content: response.content });
       }
+      break;
+    }
+    if (turn === MAX_TOOL_TURNS) {
+      finalText.push(`[Stopped after ${MAX_TOOL_TURNS} tool-use turns]`);
+      break;
     }
 
-    if (toolUses.length === 0) {
-      return finalText.join("\n");
-    }
-
-    const toolResults: ToolResultBlockParam[] = [];
-    for (const toolUse of toolUses) {
+    const toolResults: Anthropic.ToolResultBlockParam[] = [];
+    for (const toolUse of response.content) {
+      if (toolUse.type !== "tool_use") continue;
       const toolArgs = toolUse.input as { [x: string]: unknown } | undefined;
       finalText.push(
-        `[Calling tool ${toolUse.name} with args ${JSON.stringify(toolArgs)}]`
+        `[Calling tool ${toolUse.name} with args ${JSON.stringify(toolArgs)}]`,
       );
+      let result: CallToolResult;
+      try {
+        // callTool validates the result against the declared schema.
+        result = await this.mcp.callTool({
+          name: toolUse.name,
+          arguments: toolArgs,
+        });
+      } catch (error) {
+        if (!(error instanceof ProtocolError)) throw error;
+        // A rejected call is the model's mistake to correct, so it goes back
+        // as a failed tool_result rather than ending the query. Every
+        // tool_use still needs a matching result.
+        finalText.push(`[${toolUse.name} failed: ${error.message}]`);
+        toolResults.push({
+          type: "tool_result",
+          tool_use_id: toolUse.id,
+          content: `Tool call ${toolUse.name} failed: ${error.message}`,
+          is_error: true,
+        });
+        continue;
+      }
 
-      const result = await this.mcp.callTool({
-        name: toolUse.name,
-        arguments: toolArgs,
-      });
+      // structuredContent is data the application can use directly.
+      if (Array.isArray(result.structuredContent)) {
+        finalText.push(
+          `[${toolUse.name} returned ${result.structuredContent.length} items]`,
+        );
+      }
 
       toolResults.push({
         type: "tool_result",
         tool_use_id: toolUse.id,
-        content: result.content
-          .filter((block) => block.type === "text")
-          .map((block) => block.text)
-          .join("\n"),
+        content: toolResultContent(result),
         is_error: result.isError === true,
       });
     }
 
-    messages.push({
-      role: "assistant",
-      content: response.content as unknown as ContentBlockParam[],
-    });
-    messages.push({ role: "user", content: toolResults });
-
-    response = await this.anthropic.messages.create({
-      model: MODEL,
-      max_tokens: MAX_TOKENS,
-      messages,
-      tools: this.tools,
-    });
+    this.messages.push({ role: "assistant", content: response.content });
+    this.messages.push({ role: "user", content: toolResults });
   }
 
-  // The turn cap was hit. Keep the last response's text. If it asked for
-  // more tools, say they were not run.
-  let wantsTools = false;
-  for (const block of response.content) {
-    if (block.type === "text") {
-      finalText.push(block.text);
-    } else if (block.type === "tool_use") {
-      wantsTools = true;
-    }
-  }
-  if (wantsTools) {
-    finalText.push(`[Stopped after ${MAX_TOOL_TURNS} tool-use turns]`);
-  }
   return finalText.join("\n");
 }
 ```
 
-Each turn collects every `tool_use` block before calling the server, then sends the whole assistant turn back as returned (thinking blocks included) followed by one user message holding a `tool_result` block per call. `callTool` returns a `CallToolResult` whose `content` is a list of blocks, which is why the code narrows to `text` blocks before reading `.text`. A tool that fails does not throw here: it answers with `isError` set, and passing that flag on as `is_error` lets Claude read the message and try something else. Every request carries `tools`, so Claude can keep calling tools until it has an answer, up to `MAX_TOOL_TURNS` rounds.
+The method sends the conversation to Claude and loops while Claude asks for tools. Each turn replays the assistant message exactly as Claude returned it, thinking blocks included, and answers all of its `tool_use` blocks in a single user message. The Messages API rejects a conversation where those two do not line up.
+
+`stop_reason` says why Claude stopped, and the client handles each case:
+
+- `tool_use`: Claude wants to call tools. The client runs them and continues the loop, for up to `MAX_TOOL_TURNS` rounds.
+- `max_tokens`: the reply was cut off. The client shows the partial reply, says that it is incomplete, and doesn't keep it in the conversation.
+- `refusal`: Claude declined to answer. The client says so, and removes the query from the conversation.
+- Anything else, usually `end_turn`: the client treats the reply as complete.
+
+Without these checks, a refused or cut-off reply could look like an empty answer.
+
+A tool call can fail in two ways. If the tool itself fails, `callTool` returns a result with `isError` set. If the server rejects the call, or the result doesn't match the tool's output schema, `callTool` throws a `ProtocolError`. Both go back to Claude as a failed tool result, so it can correct itself and try again. Any other error, such as a closed connection or a timeout, ends the query and is shown to the user.
 
 ### Interactive Chat Interface
 
@@ -862,63 +959,94 @@ Now we'll add the chat loop and cleanup functionality:
 
 ```typescript
 async chatLoop() {
+  /**
+   * Run an interactive chat loop
+   */
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
   });
-  // rl.question() doesn't reject on stdin EOF on its own. Wire its close
-  // event to an AbortSignal so EOF (Ctrl-D) and SIGINT both unblock it.
+  // rl.question() doesn't reject on stdin EOF on its own; wire its close
+  // event to an AbortSignal so EOF (Ctrl-D) unblocks it.
   const ac = new AbortController();
   const onClose = () => ac.abort();
   rl.on("close", onClose);
-  const onSigint = () => rl.close();
-  process.once("SIGINT", onSigint);
+  // In a terminal, readline takes Ctrl-C itself; exit at once, as the other clients do.
+  rl.on("SIGINT", () => process.exit(130));
 
   try {
     console.log("\nMCP Client Started!");
-    console.log("Type your queries or 'quit' to exit.");
+    console.log("Type your queries, 'clear' to forget the conversation, or 'quit' to exit.");
 
     while (true) {
       let message: string;
       try {
-        message = await rl.question("\nQuery: ", { signal: ac.signal });
+        message = (await rl.question("\nQuery: ", { signal: ac.signal })).trim();
       } catch {
         break;
       }
 
-      if (message.toLowerCase() === "quit") {
-        break;
+      if (message.toLowerCase() === "quit") break;
+      if (!message) continue;
+      if (message.toLowerCase() === "clear") {
+        this.messages = [];
+        console.log("\nConversation cleared.");
+        continue;
       }
-      const response = await this.processQuery(message);
-      console.log("\n" + response);
+
+      const historyLength = this.messages.length;
+      try {
+        const response = await this.processQuery(message);
+        console.log("\n" + response);
+      } catch (e) {
+        // Drop the failed query so a follow-up doesn't send it again.
+        this.messages.length = historyLength;
+        console.log(`\nError: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
   } finally {
-    process.off("SIGINT", onSigint);
     rl.off("close", onClose);
     rl.close();
   }
 }
+```
 
+```typescript
 async cleanup() {
+  /**
+   * Clean up resources
+   */
   await this.mcp.close();
 }
 ```
 
-Closing stdin (Ctrl-D) or pressing Ctrl-C aborts the pending `rl.question()` and breaks out of the loop, so the client reaches `cleanup()` and exits with status 0 instead of failing with `ERR_USE_AFTER_CLOSE`.
+Pressing Ctrl-D closes the input, which ends the loop, so the client shuts the server down before it exits. Ctrl-C stops the client at once.
 
 ### Main Entry Point
 
-Finally, we'll add the main execution logic:
+Finally, we'll add the main execution logic, outside the class:
 
 ```typescript
 async function main() {
   if (process.argv.length < 3) {
-    console.log("Usage: node build/index.js <path_to_server_script>");
+    console.error("Usage: node build/index.js <server_command> [args...]");
+    process.exitCode = 1;
     return;
   }
   const mcpClient = new MCPClient();
   try {
-    await mcpClient.connectToServer(process.argv[2]);
+    await mcpClient.connectToServer(process.argv.slice(2));
+
+    // Check if we have a valid API key to continue
+    const apiKey = process.env.ANTHROPIC_API_KEY;
+    if (!apiKey) {
+      console.log(
+        "\nNo ANTHROPIC_API_KEY found. To query these tools with Claude, set your API key:",
+      );
+      console.log("  export ANTHROPIC_API_KEY=your-api-key-here");
+      return;
+    }
+
     await mcpClient.chatLoop();
   } catch (e) {
     console.error("Error:", e);
@@ -933,28 +1061,32 @@ async function main() {
 main();
 ```
 
+Without an API key, the client still connects and lists the server's tools, so you can check the connection first.
+
+You can find the complete `index.ts` file [here](https://github.com/modelcontextprotocol/quickstart-resources/blob/main/mcp-client-typescript/index.ts).
+
 ## Running the Client
 
-To run your client with any MCP server:
+To run your client, build it, then pass it the command that starts the server:
 
 ```bash
 # Build TypeScript
 npm run build
 
 # Run the client
-node build/index.js path/to/server.py # python server
-node build/index.js path/to/build/index.js # node server
+node build/index.js uv --directory /path/to/server run server.py # Python server
+node build/index.js node /path/to/build/index.js # Node.js server
 ```
 
 <Note>
 
-If you're continuing [the weather tutorial from the server quickstart](https://github.com/modelcontextprotocol/quickstart-resources/tree/main/weather-server-typescript), your command might look something like this: `node build/index.js .../quickstart-resources/weather-server-typescript/build/index.js`
+If you're continuing [the weather tutorial from the server quickstart](https://github.com/modelcontextprotocol/quickstart-resources/tree/main/weather-server-typescript), your command might look something like this: `node build/index.js node .../quickstart-resources/weather-server-typescript/build/index.js`
 
 </Note>
 
 **The client will:**
 
-1. Connect to the specified server
+1. Start the server and connect to it
 2. List available tools
 3. Start an interactive chat session where you can:
    - Enter queries
@@ -965,48 +1097,59 @@ If you're continuing [the weather tutorial from the server quickstart](https://g
 
 When you submit a query:
 
-1. The client gets the list of available tools from the server
-2. Your query is sent to Claude along with tool descriptions
+1. The client adds your query to the conversation
+2. The conversation is sent to Claude along with the tool descriptions
 3. Claude decides which tools (if any) to use
-4. The client executes every requested tool call through the server
-5. The assistant turn and all tool results go back to Claude in one request, with the tools attached again
-6. Claude either requests more tools (the loop allows up to `MAX_TOOL_TURNS` rounds) or provides a natural language response
+4. The client executes any requested tool calls through the server
+5. Results are sent back to Claude, and steps 3 to 5 repeat while Claude keeps asking for tools, up to `MAX_TOOL_TURNS`
+6. Claude provides a natural language response
 7. The response is displayed to you
 
 ## Best practices
 
 1. **Error Handling**
    - Use TypeScript's type system for better error detection
-   - Check `result.isError` rather than expecting a failing tool to throw
+   - Check `result.isError`, because a failing tool returns a result rather than throwing
+   - Check `stop_reason`, so a cut-off or refused reply is not mistaken for a complete one
+   - Keep the tool loop capped so a query that never settles still returns
    - Provide meaningful error messages
    - Gracefully handle connection issues
 
-2. **Security**
+2. **Resource Management**
+   - Always close the connection, for example in a `finally` block
+   - Keep it open for as long as you need the server
+   - Handle server disconnections
+
+3. **Security**
    - Store API keys securely in `.env`
    - Validate server responses
    - Be cautious with tool permissions
 
+4. **Tool Names**
+   - Tool names can be validated according to the format specified [here](/specification/draft/server/tools#tool-names)
+   - If a tool name conforms to the specified format, it should not fail validation by an MCP client
+
 ## Troubleshooting
 
-### Server Path Issues
+### Server Command Issues
 
-- Double-check the path to your server script is correct
-- Use the absolute path if the relative path isn't working
+- Run the server command on its own first, to check that it starts
+- Use absolute paths if relative paths aren't working
+- For a Python server that is a `uv` project, use `uv --directory <folder> run <file>`, so that it runs with its own dependencies
 - For Windows users, make sure to use forward slashes (/) or escaped backslashes (\\) in the path
-- Verify the server file has the correct extension (.js for Node.js or .py for Python)
 
-Example of correct path usage:
+Example of correct usage:
 
 ```bash
 # Relative path
-node build/index.js ./server/build/index.js
+node build/index.js node ./weather/build/index.js
 
 # Absolute path
-node build/index.js /Users/username/projects/mcp-server/build/index.js
+node build/index.js node /Users/username/projects/weather/build/index.js
 
 # Windows path (either format works)
-node build/index.js C:/projects/mcp-server/build/index.js
-node build/index.js C:\\projects\\mcp-server\\build\\index.js
+node build/index.js node C:/projects/weather/build/index.js
+node build/index.js node C:\\projects\\weather\\build\\index.js
 ```
 
 ### Response Timing
@@ -1024,9 +1167,10 @@ node build/index.js C:\\projects\\mcp-server\\build\\index.js
 If you see:
 
 - `Error: Cannot find module`: Check your build folder and ensure TypeScript compilation succeeded
+- `spawn uv ENOENT` or `spawn node ENOENT`: Ensure the command (`uv`, `node`) is available
 - `Connection closed`: Check your server path, and run the server command directly to see whether it starts
 - `Tool execution failed`: Verify the tool's required environment variables are set
-- `ANTHROPIC_API_KEY is not set`: Check your .env file and environment variables
+- `No ANTHROPIC_API_KEY found`: Check your .env file and environment variables
 - `TypeError`: Ensure you're using the correct types for tool arguments
 - `BadRequestError`: Ensure you have enough credits to access the Anthropic API
 
