@@ -438,7 +438,7 @@ In this case, we'll add our single weather server like so:
 
 <Warning>
 
-You may need to put the full path to the `uv` executable in the `command` field. You can get this by running `which uv` on macOS/Linux or `where uv` on Windows.
+You may need to put the full path to the `uv` executable in the `command` field. You can get this by running `which uv` on macOS/Linux or `where.exe uv` on Windows.
 
 </Warning>
 
@@ -492,7 +492,8 @@ console.error("Server started"); // stderr is safe
 
 ### System requirements
 
-For TypeScript, make sure you have the latest version of Node installed.
+- Node.js 24 or higher installed.
+- You must use the [TypeScript MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) 2.0.0 or higher (see the [SDK documentation](https://ts.sdk.modelcontextprotocol.io/v2/)).
 
 ### Set up your environment
 
@@ -503,8 +504,6 @@ Verify your Node.js installation:
 node --version
 npm --version
 ```
-
-For this tutorial, you'll need Node.js version 20 or higher.
 
 Now, let's create and set up our project:
 
@@ -593,15 +592,15 @@ Add these to the top of your `src/index.ts`:
 ```typescript
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { z } from "zod";
+import * as z from "zod/v4";
 
 const NWS_API_BASE = "https://api.weather.gov";
 const USER_AGENT = "weather-app/1.0";
 ```
 
-### Helper functions
+### Requesting weather data
 
-Next, let's add our helper functions for querying and formatting the data from the National Weather Service API:
+Next, let's add a helper function that queries the National Weather Service API, and the types of the responses we use:
 
 ```typescript
 // Helper function for making NWS API requests
@@ -612,7 +611,10 @@ async function makeNWSRequest<T>(url: string): Promise<T | null> {
   };
 
   try {
-    const response = await fetch(url, { headers });
+    const response = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(30_000),
+    });
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
     }
@@ -628,31 +630,18 @@ interface AlertFeature {
     event?: string;
     areaDesc?: string;
     severity?: string;
-    status?: string;
-    headline?: string;
+    description?: string;
+    instruction?: string;
   };
-}
-
-// Format alert data
-function formatAlert(feature: AlertFeature): string {
-  const props = feature.properties;
-  return [
-    `Event: ${props.event || "Unknown"}`,
-    `Area: ${props.areaDesc || "Unknown"}`,
-    `Severity: ${props.severity || "Unknown"}`,
-    `Status: ${props.status || "Unknown"}`,
-    `Headline: ${props.headline || "No headline"}`,
-    "---",
-  ].join("\n");
 }
 
 interface ForecastPeriod {
   name?: string;
-  temperature?: number;
+  temperature: number;
   temperatureUnit?: string;
   windSpeed?: string;
   windDirection?: string;
-  shortForecast?: string;
+  detailedForecast?: string;
 }
 
 interface AlertsResponse {
@@ -672,14 +661,99 @@ interface ForecastResponse {
 }
 ```
 
-### Implementing tool execution
+### Output schemas
 
-The tool execution handler is responsible for actually executing the logic of each tool. Let's add it, inside a `createServer()` function that builds the server instance and registers both tools on it:
+Now let's define the data our tools return:
 
 ```typescript
-// Build a server instance and register its tools. serveStdio calls this
-// whenever it needs an instance, so every call must return a fresh one.
-function createServer() {
+/** The output schema of `get_alerts`. */
+const alertsOutputSchema = z.object({
+  alerts: z
+    .array(
+      z.object({
+        event: z.string().describe("The kind of weather event"),
+        area: z.string().describe("The area the alert covers"),
+        severity: z.string().describe("How severe the event is"),
+        description: z.string().describe("What is happening"),
+        instructions: z.string().describe("What people in the area should do"),
+      }),
+    )
+    .describe("Active alerts, empty if there are none"),
+});
+
+/** The output schema of `get_forecast`. */
+const forecastOutputSchema = z.object({
+  latitude: z.number().describe("Latitude the forecast is for"),
+  longitude: z.number().describe("Longitude the forecast is for"),
+  periods: z
+    .array(
+      z.object({
+        name: z.string(),
+        temperature: z.number().int(),
+        temperature_unit: z.string(),
+        wind_speed: z.string(),
+        wind_direction: z.string(),
+        detailed_forecast: z.string(),
+      }),
+    )
+    .describe("The forecast periods, soonest first"),
+});
+
+type Alert = z.infer<typeof alertsOutputSchema>["alerts"][number];
+type Forecast = z.infer<typeof forecastOutputSchema>;
+```
+
+An output schema tells clients what shape of data to expect, and each `describe()` explains a field to whoever reads the schema. `z.infer` derives the TypeScript types from the schemas, so the compiler checks that your code returns matching data.
+
+`get_alerts` wraps its list in an object because clients that use protocol version 2025-11-25 or earlier only accept an object at the top level of an output schema.
+
+### Formatting helpers
+
+Let's also add helper functions that turn the data into text for the model:
+
+```typescript
+// Format alert data for the model to read
+function formatAlert(alert: Alert): string {
+  return [
+    `Event: ${alert.event}`,
+    `Area: ${alert.area}`,
+    `Severity: ${alert.severity}`,
+    `Description: ${alert.description}`,
+    `Instructions: ${alert.instructions}`,
+  ].join("\n");
+}
+
+function formatPeriod(period: Forecast["periods"][number]): string {
+  return [
+    `${period.name}:`,
+    `Temperature: ${period.temperature}°${period.temperature_unit}`,
+    `Wind: ${period.wind_speed} ${period.wind_direction}`,
+    `Forecast: ${period.detailed_forecast}`,
+  ].join("\n");
+}
+```
+
+### Implementing tool execution
+
+The tool execution handler is responsible for actually executing the logic of each tool. First, add the annotations that both tools share:
+
+```typescript
+// Hints for hosts: both tools only read data, and they read it from an outside
+// service (the NWS API).
+const weatherToolAnnotations = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: true,
+};
+```
+
+[Annotations](/specification/2026-07-28/schema#toolannotations) tell a host that the tools only read data, and that the data comes from an outside service, so a host can, for example, run them without asking the user to confirm each call. Annotations are hints, not guarantees: a host should rely on them only for servers it trusts.
+
+Then add a `buildServer()` function that creates the server instance and registers both tools on it:
+
+```typescript
+function buildServer(): McpServer {
   const server = new McpServer({
     name: "weather",
     version: "1.0.0",
@@ -688,53 +762,47 @@ function createServer() {
   server.registerTool(
     "get_alerts",
     {
-      description: "Get weather alerts for a state",
+      title: "Get Weather Alerts",
+      annotations: weatherToolAnnotations,
+      description: "Get weather alerts for a US state.",
       inputSchema: z.object({
         state: z
           .string()
           .length(2)
-          .describe("Two-letter state code (e.g. CA, NY)"),
+          .describe("Two-letter US state code (e.g. CA, NY)"),
       }),
+      outputSchema: alertsOutputSchema,
     },
     async ({ state }) => {
       const stateCode = state.toUpperCase();
-      const alertsUrl = `${NWS_API_BASE}/alerts/active?area=${stateCode}`;
+      const alertsUrl = `${NWS_API_BASE}/alerts/active/area/${stateCode}`;
       const alertsData = await makeNWSRequest<AlertsResponse>(alertsUrl);
 
       if (!alertsData) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: "Failed to retrieve alerts data",
-            },
-          ],
-          isError: true,
-        };
+        throw new Error(`Unable to fetch alerts for ${stateCode}.`);
       }
 
-      const features = alertsData.features || [];
-      if (!features.length) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `No active alerts for ${stateCode}`,
-            },
-          ],
-        };
-      }
+      // No alerts is an empty list, not an error.
+      // `??` catches the nulls NWS sends for these fields; it does not omit
+      // them, so a key-missing default would not fire.
+      const alerts: Alert[] = (alertsData.features ?? []).map((feature) => ({
+        event: feature.properties.event ?? "Unknown",
+        area: feature.properties.areaDesc ?? "Unknown",
+        severity: feature.properties.severity ?? "Unknown",
+        description:
+          feature.properties.description ?? "No description available",
+        instructions:
+          feature.properties.instruction ?? "No specific instructions provided",
+      }));
 
-      const formattedAlerts = features.map(formatAlert);
-      const alertsText = `Active alerts for ${stateCode}:\n\n${formattedAlerts.join("\n")}`;
+      const text =
+        alerts.length === 0
+          ? `No active alerts for ${stateCode}.`
+          : alerts.map(formatAlert).join("\n---\n");
 
       return {
-        content: [
-          {
-            type: "text",
-            text: alertsText,
-          },
-        ],
+        content: [{ type: "text", text }],
+        structuredContent: { alerts },
       };
     },
   );
@@ -742,7 +810,9 @@ function createServer() {
   server.registerTool(
     "get_forecast",
     {
-      description: "Get weather forecast for a location",
+      title: "Get Weather Forecast",
+      annotations: weatherToolAnnotations,
+      description: "Get weather forecast for a location.",
       inputSchema: z.object({
         latitude: z
           .number()
@@ -755,85 +825,46 @@ function createServer() {
           .max(180)
           .describe("Longitude of the location"),
       }),
+      outputSchema: forecastOutputSchema,
     },
     async ({ latitude, longitude }) => {
       // Get grid point data
       const pointsUrl = `${NWS_API_BASE}/points/${latitude.toFixed(4)},${longitude.toFixed(4)}`;
       const pointsData = await makeNWSRequest<PointsResponse>(pointsUrl);
 
-      if (!pointsData) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Failed to retrieve grid point data for coordinates: ${latitude}, ${longitude}. This location may not be supported by the NWS API (only US locations are supported).`,
-            },
-          ],
-          isError: true,
-        };
-      }
-
-      const forecastUrl = pointsData.properties?.forecast;
+      const forecastUrl = pointsData?.properties?.forecast;
       if (!forecastUrl) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: "Failed to get forecast URL from grid point data",
-            },
-          ],
-          isError: true,
-        };
+        throw new Error("Unable to fetch forecast data for this location.");
       }
 
       // Get forecast data
       const forecastData = await makeNWSRequest<ForecastResponse>(forecastUrl);
       if (!forecastData) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: "Failed to retrieve forecast data",
-            },
-          ],
-          isError: true,
-        };
+        throw new Error("Unable to fetch detailed forecast.");
       }
 
-      const periods = forecastData.properties?.periods || [];
-      if (periods.length === 0) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: "No forecast periods available",
-            },
-          ],
-          isError: true,
-        };
+      const rawPeriods = forecastData.properties?.periods ?? [];
+      if (rawPeriods.length === 0) {
+        throw new Error("No forecast periods available.");
       }
 
-      // Format forecast periods
-      const formattedForecast = periods.map((period: ForecastPeriod) =>
-        [
-          `${period.name || "Unknown"}:`,
-          `Temperature: ${period.temperature ?? "Unknown"}°${period.temperatureUnit || "F"}`,
-          `Wind: ${period.windSpeed || "Unknown"} ${period.windDirection || ""}`,
-          `${period.shortForecast || "No forecast available"}`,
-          "---",
-        ].join("\n"),
-      );
-
-      const forecastText = `Forecast for ${latitude}, ${longitude}:\n\n${formattedForecast.join("\n")}`;
-
-      return {
-        content: [
-          {
-            type: "text",
-            text: forecastText,
-          },
-        ],
+      const forecast: Forecast = {
+        latitude,
+        longitude,
+        // Only show the next 5 periods.
+        periods: rawPeriods.slice(0, 5).map((period) => ({
+          name: period.name ?? "Unknown",
+          temperature: period.temperature,
+          temperature_unit: period.temperatureUnit ?? "F",
+          wind_speed: period.windSpeed ?? "Unknown",
+          wind_direction: period.windDirection ?? "Unknown",
+          detailed_forecast: period.detailedForecast ?? "No forecast available",
+        })),
       };
+
+      const text = forecast.periods.map(formatPeriod).join("\n---\n");
+
+      return { content: [{ type: "text", text }], structuredContent: forecast };
     },
   );
 
@@ -841,20 +872,32 @@ function createServer() {
 }
 ```
 
+Each tool returns its result in two forms:
+
+- `content` holds text for the model to read.
+- `structuredContent` holds the same data as JSON that matches the tool's output schema, for applications to use directly. See [Structured Content](/specification/2026-07-28/server/tools#structured-content) in the specification.
+
+The constraints in each `inputSchema`, such as `.min(-90)`, become part of the schema that clients see, and the SDK rejects a call that breaks them before your code runs.
+
+When a request to the weather service fails, the tool throws an error. The client receives it as a tool result marked as an error, so the model can see what went wrong.
+
 ### Running the server
 
 Finally, serve the server over stdio:
 
 ```typescript
-serveStdio(createServer, {
-  onerror: (error) => console.error("Weather MCP Server error:", error),
+// One factory serves both protocol eras.
+serveStdio(buildServer, {
+  onerror: (error) => {
+    console.error("Weather MCP Server error:", error);
+  },
 });
 console.error("Weather MCP Server running on stdio");
 ```
 
-`serveStdio` negotiates the protocol revision with each client, so the same server answers both 2026-07-28 clients and clients that still open with the 2025-era `initialize` handshake. It calls `createServer()` whenever it needs an instance, including once for a `server/discover` probe that is discarded if the client falls back to `initialize`, which is why the factory returns a new `McpServer` on every call. Wiring the server by hand with `server.connect(new StdioServerTransport())` still compiles, but a server started that way only serves 2025-era clients.
+`serveStdio` negotiates the protocol revision with each client, so the same server answers both 2026-07-28 clients and clients that still open with the 2025-era `initialize` handshake. It calls `buildServer()` whenever it needs an instance, including once for a `server/discover` probe that is discarded if the client falls back to `initialize`, which is why the factory returns a new `McpServer` on every call. Wiring the server by hand with `server.connect(new StdioServerTransport())` still compiles, but a server started that way only serves 2025-era clients.
 
-Make sure to run `npm run build` to build your server! This is a very important step in getting your server to connect.
+Your server is complete! Make sure to run `npm run build` to build it. This is a very important step in getting your server to connect.
 
 To check that the server answers 2026-07-28 clients, list its tools with the [Inspector CLI](/docs/2026-07-28/tools/inspector/cli) in the `modern` [protocol era](/docs/2026-07-28/tools/inspector/protocol-eras):
 
@@ -913,7 +956,9 @@ In this case, we'll add our single weather server like so:
   "mcpServers": {
     "weather": {
       "command": "node",
-      "args": ["C:\\PATH\\TO\\PARENT\\FOLDER\\weather\\build\\index.js"]
+      "args": [
+        "C:\\ABSOLUTE\\PATH\\TO\\PARENT\\FOLDER\\weather\\build\\index.js"
+      ]
     }
   }
 }
@@ -921,10 +966,22 @@ In this case, we'll add our single weather server like so:
 
 </CodeGroup>
 
+<Warning>
+
+You may need to put the full path to the `node` executable in the `command` field. You can get this by running `which node` on macOS/Linux or `where.exe node` on Windows.
+
+</Warning>
+
+<Note>
+
+Make sure you pass in the absolute path to your server. You can get this by running `pwd` on macOS/Linux or `cd` on Windows Command Prompt. On Windows, remember to use double backslashes (`\\`) or forward slashes (`/`) in the JSON path.
+
+</Note>
+
 This tells Claude for Desktop:
 
 1. There's an MCP server named "weather"
-2. Launch it by running `node /ABSOLUTE/PATH/TO/PARENT/FOLDER/weather/build/index.js`
+2. To launch it by running `node /ABSOLUTE/PATH/TO/PARENT/FOLDER/weather/build/index.js`
 
 Save the file, and restart **Claude for Desktop**.
 
