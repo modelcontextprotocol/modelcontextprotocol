@@ -123,7 +123,30 @@ Validators MUST resolve all `$ref` targets offline and reject unresolved referen
 - `urn:mcp:resource-link` and `urn:mcp:embedded-resource` resolve to `ResourceLink` and `EmbeddedResource`.
 - `urn:mcp:content-block` accepts a plain string, legacy `TextContent`, or any of the four types above.
 
+The union in `urn:mcp:content-block` is closed for each negotiated protocol revision. Where a schema requires `urn:mcp:content-block`, servers MUST NOT return any other block type. If either schema excludes an item, clients MUST reject the entire result, even when the array also contains usable text.
+
 For mixed results, use `{"type": "array", "items": {"$ref": "urn:mcp:content-block"}}`. A runtime tuple can narrow that with `prefixItems`, a matching `minItems`, and `items: false`; for an empty tuple, use `maxItems: 0`.
+
+To return `["Summary", {"type": "example/chart", "values": [1, 2]}]`, a tool can declare the following `outputSchema` and repeat it as `resultSchema`. The custom branch uses a distinct `type` so a malformed image cannot match it. Declaring the chart only in `resultSchema` cannot widen an advertised array of built-in blocks.
+
+```json
+{
+  "type": "array",
+  "items": {
+    "anyOf": [
+      { "$ref": "urn:mcp:content-block" },
+      {
+        "type": "object",
+        "properties": {
+          "type": { "const": "example/chart" },
+          "values": { "type": "array", "items": { "type": "number" } }
+        },
+        "required": ["type", "values"]
+      }
+    ]
+  }
+}
+```
 
 A tool's absolute `outputSchema` `$id` is scoped to that tool's own invocations. For example, if a tool declares `"$id": "urn:example:report"`, its runtime `resultSchema` can reference `{"$ref": "urn:example:report#/$defs/Rows"}`. If a tool's `outputSchema` does not declare an absolute `$id`, `resultSchema` has no address to reference and MUST repeat the schema inline instead. A bare `{"$ref": "#"}` refers to `resultSchema` itself and MUST NOT be used as a shortcut to `outputSchema`. Repeating an identical schema inline is allowed, and validators MUST reject conflicting `$id` bindings.
 
@@ -136,7 +159,9 @@ Delivery depends on the host environment:
 - **Direct chat.** Present the value or error message subject to host redaction and size policies. When `result` is a string, hosts SHOULD present the decoded text directly to the model. This includes execution error messages. Hosts MAY use a different representation when required by host policy. For nested images and audio, extract attachments at paths identified by the schema and replace their encoded payloads with references.
 - **Programmatic Tool Calling.** Return the native value directly, surface execution errors as catchable exceptions, and expose only explicit program output such as `emit(value)` under host policy.
 
-For example, a tool that returns a build log can declare `outputSchema` as `{"type": "string"}`. A server SDK can infer this schema from a handler that returns a string and supply both required schemas for the author. The completed call includes these fields on the wire.
+A host that cannot render a valid custom item can display it as JSON. If the host omits the item from the display, it SHOULD flag the omission locally with the item's position and type. Programs still receive the complete validated value with host metadata removed. Hosts should never repeat a tool call just to recover from a display limitation.
+
+A tool that returns a build log can declare `outputSchema` as `{"type": "string"}`. A server SDK can infer this schema from a handler that returns a string and supply both required schemas for the author. The completed call includes these fields on the wire.
 
 ```json
 {
@@ -215,6 +240,8 @@ The WG design assigns an unknown tool to JSON-RPC error `-32602`, whereas the ex
 ### Which media identifiers and legacy blocks are accepted?
 
 The WG design proposes five offline `urn:mcp:*` identifiers and describes the text branch of a mixed array as either a string or legacy `TextContent`. This draft accepts both to ease incremental migration, and keeps the five identifiers in an immutable, revision-specific registry for the prototype. Formal URN namespace registration remains an open release question.
+
+[Issue #3624](https://github.com/modelcontextprotocol/modelcontextprotocol/issues/3624) describes clients losing valid text alongside an unfamiliar block. Declaring custom alternatives at discovery lets a program rely on the advertised type and array positions. Silently dropping an item could discard a receipt or warning.
 
 ## Open Questions
 
