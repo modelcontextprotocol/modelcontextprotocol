@@ -1176,686 +1176,6 @@ If you see:
 
 </Tab>
 
-<Tab title="Java">
-
-<Note>
-
-This client uses MCP protocol version 2025-11-25, as supported by the latest stable release of the Java SDK. It connects to servers that accept that version, but not to servers that accept only 2026-07-28. See [backward compatibility](/specification/2026-07-28/basic/versioning#backward-compatibility-with-initialization-based-versions).
-
-</Note>
-
-<Note>
-
-This is a quickstart demo based on Spring AI MCP auto-configuration and boot starters.
-To learn how to create sync and async MCP Clients manually, consult the [Java SDK Client](https://java.sdk.modelcontextprotocol.io/) documentation.
-
-</Note>
-
-This example demonstrates how to build an interactive chatbot that combines Spring AI's Model Context Protocol (MCP) with the [Brave Search MCP Server](https://github.com/modelcontextprotocol/servers-archived/tree/main/src/brave-search). The application creates a conversational interface powered by Anthropic's Claude AI model that can perform internet searches through Brave Search, enabling natural language interactions with real-time web data.
-[You can find the complete code for this tutorial here.](https://github.com/spring-projects/spring-ai-examples/tree/main/model-context-protocol/web-search/brave-chatbot)
-
-## System Requirements
-
-Before starting, ensure your system meets these requirements:
-
-- Java 17 or higher
-- Maven 3.6+
-- npm
-- Anthropic API key (Claude)
-- Brave Search API key
-
-## Setting Up Your Environment
-
-1. Install [npm](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm), which includes `npx`.
-
-2. Clone the repository:
-
-   ```bash
-   git clone https://github.com/spring-projects/spring-ai-examples.git
-   cd spring-ai-examples/model-context-protocol/web-search/brave-chatbot
-   ```
-
-3. Set up your API keys:
-
-   ```bash
-   export ANTHROPIC_API_KEY='your-anthropic-api-key-here'
-   export BRAVE_API_KEY='your-brave-api-key-here'
-   ```
-
-4. Build the application:
-
-   ```bash
-   ./mvnw clean install
-   ```
-
-5. Run the application using Maven:
-   ```bash
-   ./mvnw spring-boot:run
-   ```
-
-<Warning>
-
-Make sure you keep your `ANTHROPIC_API_KEY` and `BRAVE_API_KEY` keys secure!
-
-</Warning>
-
-## How it Works
-
-The application integrates Spring AI with the Brave Search MCP server through several components:
-
-### MCP Client Configuration
-
-1. Required dependencies in pom.xml:
-
-```xml
-<dependency>
-    <groupId>org.springframework.ai</groupId>
-    <artifactId>spring-ai-starter-mcp-client</artifactId>
-</dependency>
-<dependency>
-    <groupId>org.springframework.ai</groupId>
-    <artifactId>spring-ai-starter-model-anthropic</artifactId>
-</dependency>
-```
-
-2. Application properties (application.yml):
-
-```yml
-spring:
-  ai:
-    mcp:
-      client:
-        enabled: true
-        name: brave-search-client
-        version: 1.0.0
-        type: SYNC
-        request-timeout: 20s
-        stdio:
-          servers-configuration: classpath:/mcp-servers-config.json
-        toolcallback:
-          enabled: true
-    anthropic:
-      api-key: ${ANTHROPIC_API_KEY}
-```
-
-This activates the `spring-ai-starter-mcp-client` to create one or more `McpClient`s based on the provided server configuration.
-The `spring.ai.mcp.client.toolcallback.enabled=true` property enables the tool callback mechanism, that automatically registers all MCP tool as spring ai tools.
-It is enabled by default.
-
-3. MCP Server Configuration (`mcp-servers-config.json`):
-
-```json
-{
-  "mcpServers": {
-    "brave-search": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-brave-search@0.6.2"],
-      "env": {
-        "BRAVE_API_KEY": "<PUT YOUR BRAVE API KEY>"
-      }
-    }
-  }
-}
-```
-
-### Chat Implementation
-
-The chatbot is implemented using Spring AI's ChatClient with MCP tool integration:
-
-```java
-var chatClient = chatClientBuilder
-    .defaultSystem("You are useful assistant, expert in AI and Java.")
-    .defaultTools(SyncMcpToolCallbackProvider.builder().mcpClients(mcpSyncClients).build())
-    .defaultAdvisors(MessageChatMemoryAdvisor.builder(MessageWindowChatMemory.builder().build()).build())
-    .build();
-```
-
-Key features:
-
-- Uses Claude AI model for natural language understanding
-- Integrates Brave Search through MCP for real-time web search capabilities
-- Maintains conversation memory using MessageWindowChatMemory
-- Runs as an interactive command-line application
-
-### Build and run
-
-```bash
-./mvnw clean install
-java -jar ./target/ai-mcp-brave-chatbot-0.0.1-SNAPSHOT.jar
-```
-
-or
-
-```bash
-./mvnw spring-boot:run
-```
-
-The application will start an interactive chat session where you can ask questions. The chatbot will use Brave Search when it needs to find information from the internet to answer your queries.
-
-The chatbot can:
-
-- Answer questions using its built-in knowledge
-- Perform web searches when needed using Brave Search
-- Remember context from previous messages in the conversation
-- Combine information from multiple sources to provide comprehensive answers
-
-### Advanced Configuration
-
-The MCP client supports additional configuration options:
-
-- Client customization through `McpClientCustomizer<McpClient.SyncSpec>` or `McpClientCustomizer<McpClient.AsyncSpec>` beans
-- Multiple clients with multiple transport types: `STDIO` and Streamable HTTP
-- Integration with Spring AI's tool execution framework
-- Automatic client initialization and lifecycle management
-
-To connect to a remote MCP server over Streamable HTTP, configure a connection URL:
-
-```properties
-spring.ai.mcp.client.streamable-http.connections.server1.url=http://localhost:8080
-```
-
-For WebFlux-based applications, you can use the WebFlux starter instead:
-
-```xml
-<dependency>
-    <groupId>org.springframework.ai</groupId>
-    <artifactId>spring-ai-starter-mcp-client-webflux</artifactId>
-</dependency>
-```
-
-This provides similar functionality but uses a WebFlux-based Streamable HTTP transport implementation, recommended for production deployments.
-
-</Tab>
-
-<Tab title="Kotlin">
-
-<Note>
-
-This client uses MCP protocol version 2025-11-25, as supported by the latest stable release of the Kotlin SDK. It connects to servers that accept that version, but not to servers that accept only 2026-07-28. See [backward compatibility](/specification/2026-07-28/basic/versioning#backward-compatibility-with-initialization-based-versions).
-
-</Note>
-
-[You can find the complete code for this tutorial here.](https://github.com/modelcontextprotocol/kotlin-sdk/tree/main/samples/kotlin-mcp-client)
-
-## System Requirements
-
-Before starting, ensure your system meets these requirements:
-
-- JDK 17 or higher
-- Anthropic API key (Claude)
-
-## Setting up your environment
-
-First, let's install `java` and `gradle` if you haven't already.
-You can download `java` from [official Oracle JDK website](https://www.oracle.com/java/technologies/downloads/).
-Verify your `java` installation:
-
-```bash
-java --version
-```
-
-Now, let's create and set up your project:
-
-<CodeGroup>
-
-```bash macOS/Linux
-# Create a new directory for our project
-mkdir kotlin-mcp-client
-cd kotlin-mcp-client
-
-# Initialize a new kotlin project
-gradle init
-```
-
-```powershell Windows
-# Create a new directory for our project
-md kotlin-mcp-client
-cd kotlin-mcp-client
-# Initialize a new kotlin project
-gradle init
-```
-
-</CodeGroup>
-
-After running `gradle init`, select **Application** as the project type, **Kotlin** as the programming language.
-
-Alternatively, you can create a Kotlin application using the [IntelliJ IDEA project wizard](https://kotlinlang.org/docs/jvm-get-started.html).
-
-After creating the project, replace the contents of your `build.gradle.kts` with:
-
-```kotlin build.gradle.kts
-// Check latest versions at https://github.com/modelcontextprotocol/kotlin-sdk/releases
-val mcpVersion = "0.16.0"
-val ktorVersion = "3.2.3"
-val anthropicVersion = "2.15.0"
-val slf4jVersion = "2.0.17"
-
-plugins {
-    kotlin("jvm") version "2.3.20"
-    id("com.gradleup.shadow") version "8.3.9"
-    application
-}
-
-version = "0.1.0"
-
-repositories {
-    mavenCentral()
-}
-
-application {
-    mainClass.set("MainKt")
-}
-
-dependencies {
-    implementation("io.modelcontextprotocol:kotlin-sdk:$mcpVersion")
-    implementation("io.ktor:ktor-client-cio:$ktorVersion")
-    implementation("com.anthropic:anthropic-java:$anthropicVersion")
-    implementation("org.slf4j:slf4j-simple:$slf4jVersion")
-}
-```
-
-Verify that everything is set up correctly:
-
-```bash
-./gradlew build
-```
-
-## Setting up your API key
-
-You'll need an Anthropic API key from the [Claude Console](https://platform.claude.com/keys/api-keys).
-
-Set up your API key:
-
-```bash
-export ANTHROPIC_API_KEY='your-anthropic-api-key-here'
-```
-
-<Warning>
-
-Make sure you keep your `ANTHROPIC_API_KEY` secure!
-
-</Warning>
-
-## Creating the Client
-
-### Basic Client Structure
-
-First, let's create the basic client class:
-
-```kotlin
-private const val MODEL = "claude-haiku-5-5"
-// The model thinks adaptively unless told otherwise, and max_tokens caps thinking
-// plus the reply, so leave room for both.
-private const val MAX_TOKENS = 10_000L
-private const val MAX_TOOL_TURNS = 10
-
-class MCPClient(apiKey: String) : AutoCloseable {
-    private val anthropic = AnthropicOkHttpClient.builder()
-        .apiKey(apiKey)
-        .build()
-
-  private val mcp: Client = Client(
-        clientInfo = Implementation(name = "mcp-client-cli", version = "1.0.0")
-  )
-    private var serverProcess: Process? = null
-    private lateinit var tools: List<ToolUnion>
-
-    // methods will go here
-
-    override fun close() {
-        runBlocking {
-            mcp.close()
-        }
-        serverProcess?.destroy()
-        anthropic.close()
-    }
-}
-```
-
-### Server connection management
-
-Next, we'll implement the method to connect to an MCP server:
-
-```kotlin
-suspend fun connectToServer(serverScriptPath: String) {
-    val command = buildList {
-        when (serverScriptPath.substringAfterLast(".")) {
-            "js" -> add("node")
-            "py" -> add(if (System.getProperty("os.name").lowercase().contains("win")) "python" else "python3")
-            "jar" -> addAll(listOf("java", "-jar"))
-            else -> throw IllegalArgumentException("Server script must be a .js, .py or .jar file")
-        }
-        add(serverScriptPath)
-    }
-
-    val process = ProcessBuilder(command).start()
-    serverProcess = process
-
-    val transport = StdioClientTransport(
-        input = process.inputStream.asSource().buffered(),
-        output = process.outputStream.asSink().buffered(),
-    )
-
-    mcp.connect(transport)
-
-    val toolsResult = mcp.listTools()
-    tools = toolsResult.tools.map { tool ->
-        ToolUnion.ofTool(
-            Tool.builder()
-                .name(tool.name)
-                .description(tool.description ?: "")
-                .inputSchema(
-                    Tool.InputSchema.builder()
-                        .type(JsonValue.from(tool.inputSchema.type))
-                        .properties(tool.inputSchema.properties?.toJsonValue() ?: EmptyJsonObject.toJsonValue())
-                        .putAdditionalProperty("required", JsonValue.from(tool.inputSchema.required))
-                        .build(),
-                )
-                .build(),
-        )
-    }
-    println("Connected to server with tools: ${tools.joinToString(", ") { it.tool().get().name() }}")
-}
-```
-
-<Accordion title="JsonObject.toJsonValue() helper">
-
-This helper converts a kotlinx.serialization `JsonObject` to an Anthropic SDK `JsonValue` using Jackson:
-
-```kotlin
-private fun JsonObject.toJsonValue(): JsonValue {
-    val mapper = ObjectMapper()
-    val node = mapper.readTree(this.toString())
-    return JsonValue.fromJsonNode(node)
-}
-```
-
-</Accordion>
-
-### Query processing logic
-
-Now let's add the core functionality for processing queries and handling tool calls. Claude can request several tools in one turn and can request more after reading their results, so the client runs a loop: it executes every requested tool, sends all of the results back in one message, and repeats until Claude answers without tool calls or `MAX_TOOL_TURNS` is reached:
-
-```kotlin
-suspend fun processQuery(query: String): String {
-    val messages = mutableListOf(
-        MessageParam.builder()
-            .role(MessageParam.Role.USER)
-            .content(query)
-            .build(),
-    )
-
-    var response = anthropic.messages().create(
-        MessageCreateParams.builder()
-            .model(MODEL)
-            .maxTokens(MAX_TOKENS)
-            .messages(messages)
-            .tools(tools)
-            .build(),
-    )
-
-    val finalText = mutableListOf<String>()
-
-    repeat(MAX_TOOL_TURNS) {
-        val toolUses = mutableListOf<ToolUseBlock>()
-        response.content().forEach { block ->
-            when {
-                block.isText() -> finalText.add(block.text().get().text())
-                block.isToolUse() -> toolUses.add(block.toolUse().get())
-            }
-        }
-
-        if (toolUses.isEmpty()) return finalText.joinToString("\n")
-
-        val toolResults = toolUses.map { toolUse ->
-            val toolArgs = toolUse._input().convert(object : TypeReference<Map<String, JsonValue>>() {})
-            finalText.add("[Calling tool ${toolUse.name()} with args $toolArgs]")
-
-            val result = mcp.callTool(
-                name = toolUse.name(),
-                arguments = toolArgs ?: emptyMap(),
-            )
-
-            // content is a list of block types, so forward only the text ones. MCP
-            // and Anthropic block shapes differ, so other kinds need converting.
-            ContentBlockParam.ofToolResult(
-                ToolResultBlockParam.builder()
-                    .toolUseId(toolUse.id())
-                    .content(result.content.filterIsInstance<TextContent>().joinToString("\n") { it.text })
-                    .apply { if (result.isError == true) isError(true) }
-                    .build(),
-            )
-        }
-
-        // Replay the full assistant turn, tool_use blocks included, then send
-        // every tool result of this turn in one user message.
-        messages.add(
-            MessageParam.builder()
-                .role(MessageParam.Role.ASSISTANT)
-                .contentOfBlockParams(response.content().map { it.toParam() })
-                .build(),
-        )
-        messages.add(
-            MessageParam.builder()
-                .role(MessageParam.Role.USER)
-                .contentOfBlockParams(toolResults)
-                .build(),
-        )
-
-        response = anthropic.messages().create(
-            MessageCreateParams.builder()
-                .model(MODEL)
-                .maxTokens(MAX_TOKENS)
-                .messages(messages)
-                .tools(tools)
-                .build(),
-        )
-    }
-
-    // The turn cap was hit. Keep the last response's text. If it asked for
-    // more tools, say they were not run.
-    var wantsTools = false
-    response.content().forEach { block ->
-        when {
-            block.isText() -> finalText.add(block.text().get().text())
-            block.isToolUse() -> wantsTools = true
-        }
-    }
-    if (wantsTools) finalText.add("[Stopped after $MAX_TOOL_TURNS tool-use turns]")
-
-    return finalText.joinToString("\n")
-}
-```
-
-`callTool` returns a `CallToolResult`. Its `content` is a list of blocks, which is why the code narrows to `TextContent` before reading `.text`. A tool that fails does not throw here: it answers with `isError` set, and passing that flag on through `ToolResultBlockParam` lets Claude read the message and try something else. Every tool result carries the `id` of the `tool_use` block it answers, and the assistant turn goes back exactly as returned, so the conversation stays valid for the next call.
-
-### Interactive chat
-
-We'll add the chat loop:
-
-```kotlin
-suspend fun chatLoop() {
-    println("\nMCP Client Started!")
-    println("Type your queries or 'quit' to exit.")
-
-    while (true) {
-        print("\nQuery: ")
-        val message = readlnOrNull() ?: break
-        if (message.trim().lowercase() == "quit") break
-
-        try {
-            val response = processQuery(message)
-            println("\n$response")
-        } catch (e: Exception) {
-            println("\nError: ${e.message}")
-        }
-    }
-}
-```
-
-### Main entry point
-
-Finally, we'll add the main execution function:
-
-```kotlin
-fun main(args: Array<String>) = runBlocking {
-    require(args.isNotEmpty()) { "Usage: java -jar <path> <path_to_server_script>" }
-
-    val apiKey = System.getenv("ANTHROPIC_API_KEY")
-    require(!apiKey.isNullOrBlank()) { "ANTHROPIC_API_KEY environment variable is not set" }
-
-    val client = MCPClient(apiKey)
-    client.use {
-        client.connectToServer(args.first())
-        client.chatLoop()
-    }
-}
-```
-
-## Running the client
-
-To run your client with any MCP server:
-
-```bash
-./gradlew build
-
-# Run the client
-java -jar build/libs/kotlin-mcp-client-0.1.0-all.jar path/to/server.jar # JVM server
-java -jar build/libs/kotlin-mcp-client-0.1.0-all.jar path/to/server.py  # Python server
-java -jar build/libs/kotlin-mcp-client-0.1.0-all.jar path/to/build/index.js # Node server
-```
-
-Alternatively, you can run directly with Gradle:
-
-```bash
-./gradlew run --args="path/to/server.jar"
-```
-
-<Note>
-
-If you're continuing the weather tutorial from the server quickstart, your command might look something like this: `java -jar build/libs/kotlin-mcp-client-0.1.0-all.jar .../samples/weather-stdio-server/build/libs/weather-stdio-server-0.1.0-all.jar`
-
-</Note>
-
-**The client will:**
-
-1. Connect to the specified server
-2. List available tools
-3. Start an interactive chat session where you can:
-   - Enter queries
-   - See tool executions
-   - Get responses from Claude
-
-## How it works
-
-Here's a high-level workflow schema:
-
-```mermaid
----
-config:
-    theme: neutral
----
-sequenceDiagram
-    actor User
-    participant Client
-    participant Claude
-    participant MCP_Server as MCP Server
-    participant Tools
-
-    User->>Client: Send query
-    Client<<->>MCP_Server: Get available tools
-    Client->>Claude: Send query with tool descriptions
-    loop Until Claude answers without tool_use blocks, or MAX_TOOL_TURNS is reached
-        Claude-->>Client: Return tool_use blocks
-        Client->>MCP_Server: Request every tool execution
-        MCP_Server->>Tools: Execute chosen tools
-        Tools-->>MCP_Server: Return results
-        MCP_Server-->>Client: Send results
-        Client->>Claude: Replay assistant turn, send all tool results in one message
-    end
-    Claude-->>Client: Provide final response
-    Client-->>User: Display response
-```
-
-When you submit a query:
-
-1. The client gets the list of available tools from the server
-2. Your query is sent to Claude along with tool descriptions
-3. Claude decides which tools (if any) to use
-4. The client executes every requested tool call through the server and forwards the `isError` flag of any call that failed
-5. The client replays the assistant turn and sends all tool results back to Claude in one message, with the tool descriptions attached again
-6. Steps 3 to 5 repeat until Claude answers without tool calls or `MAX_TOOL_TURNS` is reached
-7. The response is displayed to you
-
-## Best practices
-
-1. **Error Handling**
-   - Check `result.isError` on every tool result and forward it with `isError(true)`, since a failing tool answers with that flag instead of throwing
-   - Keep `MAX_TOOL_TURNS` in place so a run that keeps requesting tools stops with a visible message
-   - Leverage Kotlin's type system to model errors explicitly
-   - Wrap external tool and API calls in `try-catch` blocks when exceptions are possible
-   - Provide clear and meaningful error messages
-   - Handle network timeouts and connection issues gracefully
-
-2. **Security**
-   - Store API keys and secrets securely in `local.properties`, environment variables, or secret managers
-   - Validate all external responses to avoid unexpected or unsafe data usage
-   - Be cautious with permissions and trust boundaries when using tools
-
-3. **Environment**
-   - Set `ANTHROPIC_API_KEY` through environment variables rather than hardcoding
-   - Use `.env` files with appropriate `.gitignore` rules for local development
-
-## Troubleshooting
-
-### Server Path Issues
-
-- Double-check the path to your server script is correct
-- Use the absolute path if the relative path isn't working
-- For Windows users, make sure to use forward slashes (/) or escaped backslashes (\\) in the path
-- Make sure that the required runtime is installed (java for Java, npm for Node.js, or uv for Python)
-- Verify the server file has the correct extension (.jar for Java, .js for Node.js or .py for Python)
-
-Example of correct path usage:
-
-```bash
-# Relative path
-java -jar build/libs/kotlin-mcp-client-0.1.0-all.jar ./server/build/libs/server.jar
-
-# Absolute path
-java -jar build/libs/kotlin-mcp-client-0.1.0-all.jar /Users/username/projects/mcp-server/build/libs/server.jar
-
-# Windows path (either format works)
-java -jar build/libs/kotlin-mcp-client-0.1.0-all.jar C:/projects/mcp-server/build/libs/server.jar
-java -jar build/libs/kotlin-mcp-client-0.1.0-all.jar C:\\projects\\mcp-server\\build\\libs\\server.jar
-```
-
-### Build Issues
-
-- Use `./gradlew build` or `./gradlew shadowJar` (not `./gradlew jar`) to create the shadow JAR with all dependencies
-- If you get JDK version errors, ensure your installed JDK is version 17 or higher
-
-### Response Timing
-
-- The first response might take up to 30 seconds to return
-- This is normal and happens while:
-  - The server initializes
-  - Claude processes the query
-  - Tools are being executed
-- Subsequent responses are typically faster
-- Don't interrupt the process during this initial waiting period
-
-### Common Error Messages
-
-If you see:
-
-- `Connection closed`: Check your server path, and run the server command directly to see whether it starts
-- `Tool execution failed`: Verify the tool's required environment variables are set
-- `[Stopped after 10 tool-use turns]`: Claude was still requesting tools when `MAX_TOOL_TURNS` ran out, so raise the cap or narrow the query
-- `ANTHROPIC_API_KEY is not set`: Check your environment variables
-
-</Tab>
-
 <Tab title="C#">
 
 [You can find the complete code for this tutorial here.](https://github.com/modelcontextprotocol/csharp-sdk/tree/main/samples/QuickstartClient)
@@ -3252,6 +2572,685 @@ ANTHROPIC_API_KEY=your-api-key-goes-here
 
 </Tab>
 
+<Tab title="Java">
+
+<Note>
+
+This client uses MCP protocol version 2025-11-25, as supported by the latest stable release of the Java SDK. It connects to servers that accept that version, but not to servers that accept only 2026-07-28. See [backward compatibility](/specification/2026-07-28/basic/versioning#backward-compatibility-with-initialization-based-versions).
+
+</Note>
+
+<Note>
+
+This is a quickstart demo based on Spring AI MCP auto-configuration and boot starters.
+To learn how to create sync and async MCP Clients manually, consult the [Java SDK Client](https://java.sdk.modelcontextprotocol.io/) documentation.
+
+</Note>
+
+This example demonstrates how to build an interactive chatbot that combines Spring AI's Model Context Protocol (MCP) with the [Brave Search MCP Server](https://github.com/modelcontextprotocol/servers-archived/tree/main/src/brave-search). The application creates a conversational interface powered by Anthropic's Claude AI model that can perform internet searches through Brave Search, enabling natural language interactions with real-time web data.
+[You can find the complete code for this tutorial here.](https://github.com/spring-projects/spring-ai-examples/tree/main/model-context-protocol/web-search/brave-chatbot)
+
+## System Requirements
+
+Before starting, ensure your system meets these requirements:
+
+- Java 17 or higher
+- Maven 3.6+
+- npm
+- Anthropic API key (Claude)
+- Brave Search API key
+
+## Setting Up Your Environment
+
+1. Install [npm](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm), which includes `npx`.
+
+2. Clone the repository:
+
+   ```bash
+   git clone https://github.com/spring-projects/spring-ai-examples.git
+   cd spring-ai-examples/model-context-protocol/web-search/brave-chatbot
+   ```
+
+3. Set up your API keys:
+
+   ```bash
+   export ANTHROPIC_API_KEY='your-anthropic-api-key-here'
+   export BRAVE_API_KEY='your-brave-api-key-here'
+   ```
+
+4. Build the application:
+
+   ```bash
+   ./mvnw clean install
+   ```
+
+5. Run the application using Maven:
+   ```bash
+   ./mvnw spring-boot:run
+   ```
+
+<Warning>
+
+Make sure you keep your `ANTHROPIC_API_KEY` and `BRAVE_API_KEY` keys secure!
+
+</Warning>
+
+## How it Works
+
+The application integrates Spring AI with the Brave Search MCP server through several components:
+
+### MCP Client Configuration
+
+1. Required dependencies in pom.xml:
+
+```xml
+<dependency>
+    <groupId>org.springframework.ai</groupId>
+    <artifactId>spring-ai-starter-mcp-client</artifactId>
+</dependency>
+<dependency>
+    <groupId>org.springframework.ai</groupId>
+    <artifactId>spring-ai-starter-model-anthropic</artifactId>
+</dependency>
+```
+
+2. Application properties (application.yml):
+
+```yml
+spring:
+  ai:
+    mcp:
+      client:
+        enabled: true
+        name: brave-search-client
+        version: 1.0.0
+        type: SYNC
+        request-timeout: 20s
+        stdio:
+          servers-configuration: classpath:/mcp-servers-config.json
+        toolcallback:
+          enabled: true
+    anthropic:
+      api-key: ${ANTHROPIC_API_KEY}
+```
+
+This activates the `spring-ai-starter-mcp-client` to create one or more `McpClient`s based on the provided server configuration.
+The `spring.ai.mcp.client.toolcallback.enabled=true` property enables the tool callback mechanism, that automatically registers all MCP tool as spring ai tools.
+It is enabled by default.
+
+3. MCP Server Configuration (`mcp-servers-config.json`):
+
+```json
+{
+  "mcpServers": {
+    "brave-search": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-brave-search@0.6.2"],
+      "env": {
+        "BRAVE_API_KEY": "<PUT YOUR BRAVE API KEY>"
+      }
+    }
+  }
+}
+```
+
+### Chat Implementation
+
+The chatbot is implemented using Spring AI's ChatClient with MCP tool integration:
+
+```java
+var chatClient = chatClientBuilder
+    .defaultSystem("You are useful assistant, expert in AI and Java.")
+    .defaultTools(SyncMcpToolCallbackProvider.builder().mcpClients(mcpSyncClients).build())
+    .defaultAdvisors(MessageChatMemoryAdvisor.builder(MessageWindowChatMemory.builder().build()).build())
+    .build();
+```
+
+Key features:
+
+- Uses Claude AI model for natural language understanding
+- Integrates Brave Search through MCP for real-time web search capabilities
+- Maintains conversation memory using MessageWindowChatMemory
+- Runs as an interactive command-line application
+
+### Build and run
+
+```bash
+./mvnw clean install
+java -jar ./target/ai-mcp-brave-chatbot-0.0.1-SNAPSHOT.jar
+```
+
+or
+
+```bash
+./mvnw spring-boot:run
+```
+
+The application will start an interactive chat session where you can ask questions. The chatbot will use Brave Search when it needs to find information from the internet to answer your queries.
+
+The chatbot can:
+
+- Answer questions using its built-in knowledge
+- Perform web searches when needed using Brave Search
+- Remember context from previous messages in the conversation
+- Combine information from multiple sources to provide comprehensive answers
+
+### Advanced Configuration
+
+The MCP client supports additional configuration options:
+
+- Client customization through `McpClientCustomizer<McpClient.SyncSpec>` or `McpClientCustomizer<McpClient.AsyncSpec>` beans
+- Multiple clients with multiple transport types: `STDIO` and Streamable HTTP
+- Integration with Spring AI's tool execution framework
+- Automatic client initialization and lifecycle management
+
+To connect to a remote MCP server over Streamable HTTP, configure a connection URL:
+
+```properties
+spring.ai.mcp.client.streamable-http.connections.server1.url=http://localhost:8080
+```
+
+For WebFlux-based applications, you can use the WebFlux starter instead:
+
+```xml
+<dependency>
+    <groupId>org.springframework.ai</groupId>
+    <artifactId>spring-ai-starter-mcp-client-webflux</artifactId>
+</dependency>
+```
+
+This provides similar functionality but uses a WebFlux-based Streamable HTTP transport implementation, recommended for production deployments.
+
+</Tab>
+
+<Tab title="Kotlin">
+
+<Note>
+
+This client uses MCP protocol version 2025-11-25, as supported by the latest stable release of the Kotlin SDK. It connects to servers that accept that version, but not to servers that accept only 2026-07-28. See [backward compatibility](/specification/2026-07-28/basic/versioning#backward-compatibility-with-initialization-based-versions).
+
+</Note>
+
+[You can find the complete code for this tutorial here.](https://github.com/modelcontextprotocol/kotlin-sdk/tree/main/samples/kotlin-mcp-client)
+
+## System Requirements
+
+Before starting, ensure your system meets these requirements:
+
+- JDK 17 or higher
+- Anthropic API key (Claude)
+
+## Setting up your environment
+
+First, let's install `java` and `gradle` if you haven't already.
+You can download `java` from [official Oracle JDK website](https://www.oracle.com/java/technologies/downloads/).
+Verify your `java` installation:
+
+```bash
+java --version
+```
+
+Now, let's create and set up your project:
+
+<CodeGroup>
+
+```bash macOS/Linux
+# Create a new directory for our project
+mkdir kotlin-mcp-client
+cd kotlin-mcp-client
+
+# Initialize a new kotlin project
+gradle init
+```
+
+```powershell Windows
+# Create a new directory for our project
+md kotlin-mcp-client
+cd kotlin-mcp-client
+# Initialize a new kotlin project
+gradle init
+```
+
+</CodeGroup>
+
+After running `gradle init`, select **Application** as the project type, **Kotlin** as the programming language.
+
+Alternatively, you can create a Kotlin application using the [IntelliJ IDEA project wizard](https://kotlinlang.org/docs/jvm-get-started.html).
+
+After creating the project, replace the contents of your `build.gradle.kts` with:
+
+```kotlin build.gradle.kts
+// Check latest versions at https://github.com/modelcontextprotocol/kotlin-sdk/releases
+val mcpVersion = "0.16.0"
+val ktorVersion = "3.2.3"
+val anthropicVersion = "2.15.0"
+val slf4jVersion = "2.0.17"
+
+plugins {
+    kotlin("jvm") version "2.3.20"
+    id("com.gradleup.shadow") version "8.3.9"
+    application
+}
+
+version = "0.1.0"
+
+repositories {
+    mavenCentral()
+}
+
+application {
+    mainClass.set("MainKt")
+}
+
+dependencies {
+    implementation("io.modelcontextprotocol:kotlin-sdk:$mcpVersion")
+    implementation("io.ktor:ktor-client-cio:$ktorVersion")
+    implementation("com.anthropic:anthropic-java:$anthropicVersion")
+    implementation("org.slf4j:slf4j-simple:$slf4jVersion")
+}
+```
+
+Verify that everything is set up correctly:
+
+```bash
+./gradlew build
+```
+
+## Setting up your API key
+
+You'll need an Anthropic API key from the [Claude Console](https://platform.claude.com/keys/api-keys).
+
+Set up your API key:
+
+```bash
+export ANTHROPIC_API_KEY='your-anthropic-api-key-here'
+```
+
+<Warning>
+
+Make sure you keep your `ANTHROPIC_API_KEY` secure!
+
+</Warning>
+
+## Creating the Client
+
+### Basic Client Structure
+
+First, let's create the basic client class:
+
+```kotlin
+private const val MODEL = "claude-haiku-5-5"
+// The model thinks adaptively unless told otherwise, and max_tokens caps thinking
+// plus the reply, so leave room for both.
+private const val MAX_TOKENS = 10_000L
+private const val MAX_TOOL_TURNS = 10
+
+class MCPClient(apiKey: String) : AutoCloseable {
+    private val anthropic = AnthropicOkHttpClient.builder()
+        .apiKey(apiKey)
+        .build()
+
+  private val mcp: Client = Client(
+        clientInfo = Implementation(name = "mcp-client-cli", version = "1.0.0")
+  )
+    private var serverProcess: Process? = null
+    private lateinit var tools: List<ToolUnion>
+
+    // methods will go here
+
+    override fun close() {
+        runBlocking {
+            mcp.close()
+        }
+        serverProcess?.destroy()
+        anthropic.close()
+    }
+}
+```
+
+### Server connection management
+
+Next, we'll implement the method to connect to an MCP server:
+
+```kotlin
+suspend fun connectToServer(serverScriptPath: String) {
+    val command = buildList {
+        when (serverScriptPath.substringAfterLast(".")) {
+            "js" -> add("node")
+            "py" -> add(if (System.getProperty("os.name").lowercase().contains("win")) "python" else "python3")
+            "jar" -> addAll(listOf("java", "-jar"))
+            else -> throw IllegalArgumentException("Server script must be a .js, .py or .jar file")
+        }
+        add(serverScriptPath)
+    }
+
+    val process = ProcessBuilder(command).start()
+    serverProcess = process
+
+    val transport = StdioClientTransport(
+        input = process.inputStream.asSource().buffered(),
+        output = process.outputStream.asSink().buffered(),
+    )
+
+    mcp.connect(transport)
+
+    val toolsResult = mcp.listTools()
+    tools = toolsResult.tools.map { tool ->
+        ToolUnion.ofTool(
+            Tool.builder()
+                .name(tool.name)
+                .description(tool.description ?: "")
+                .inputSchema(
+                    Tool.InputSchema.builder()
+                        .type(JsonValue.from(tool.inputSchema.type))
+                        .properties(tool.inputSchema.properties?.toJsonValue() ?: EmptyJsonObject.toJsonValue())
+                        .putAdditionalProperty("required", JsonValue.from(tool.inputSchema.required))
+                        .build(),
+                )
+                .build(),
+        )
+    }
+    println("Connected to server with tools: ${tools.joinToString(", ") { it.tool().get().name() }}")
+}
+```
+
+<Accordion title="JsonObject.toJsonValue() helper">
+
+This helper converts a kotlinx.serialization `JsonObject` to an Anthropic SDK `JsonValue` using Jackson:
+
+```kotlin
+private fun JsonObject.toJsonValue(): JsonValue {
+    val mapper = ObjectMapper()
+    val node = mapper.readTree(this.toString())
+    return JsonValue.fromJsonNode(node)
+}
+```
+
+</Accordion>
+
+### Query processing logic
+
+Now let's add the core functionality for processing queries and handling tool calls. Claude can request several tools in one turn and can request more after reading their results, so the client runs a loop: it executes every requested tool, sends all of the results back in one message, and repeats until Claude answers without tool calls or `MAX_TOOL_TURNS` is reached:
+
+```kotlin
+suspend fun processQuery(query: String): String {
+    val messages = mutableListOf(
+        MessageParam.builder()
+            .role(MessageParam.Role.USER)
+            .content(query)
+            .build(),
+    )
+
+    var response = anthropic.messages().create(
+        MessageCreateParams.builder()
+            .model(MODEL)
+            .maxTokens(MAX_TOKENS)
+            .messages(messages)
+            .tools(tools)
+            .build(),
+    )
+
+    val finalText = mutableListOf<String>()
+
+    repeat(MAX_TOOL_TURNS) {
+        val toolUses = mutableListOf<ToolUseBlock>()
+        response.content().forEach { block ->
+            when {
+                block.isText() -> finalText.add(block.text().get().text())
+                block.isToolUse() -> toolUses.add(block.toolUse().get())
+            }
+        }
+
+        if (toolUses.isEmpty()) return finalText.joinToString("\n")
+
+        val toolResults = toolUses.map { toolUse ->
+            val toolArgs = toolUse._input().convert(object : TypeReference<Map<String, JsonValue>>() {})
+            finalText.add("[Calling tool ${toolUse.name()} with args $toolArgs]")
+
+            val result = mcp.callTool(
+                name = toolUse.name(),
+                arguments = toolArgs ?: emptyMap(),
+            )
+
+            // content is a list of block types, so forward only the text ones. MCP
+            // and Anthropic block shapes differ, so other kinds need converting.
+            ContentBlockParam.ofToolResult(
+                ToolResultBlockParam.builder()
+                    .toolUseId(toolUse.id())
+                    .content(result.content.filterIsInstance<TextContent>().joinToString("\n") { it.text })
+                    .apply { if (result.isError == true) isError(true) }
+                    .build(),
+            )
+        }
+
+        // Replay the full assistant turn, tool_use blocks included, then send
+        // every tool result of this turn in one user message.
+        messages.add(
+            MessageParam.builder()
+                .role(MessageParam.Role.ASSISTANT)
+                .contentOfBlockParams(response.content().map { it.toParam() })
+                .build(),
+        )
+        messages.add(
+            MessageParam.builder()
+                .role(MessageParam.Role.USER)
+                .contentOfBlockParams(toolResults)
+                .build(),
+        )
+
+        response = anthropic.messages().create(
+            MessageCreateParams.builder()
+                .model(MODEL)
+                .maxTokens(MAX_TOKENS)
+                .messages(messages)
+                .tools(tools)
+                .build(),
+        )
+    }
+
+    // The turn cap was hit. Keep the last response's text. If it asked for
+    // more tools, say they were not run.
+    var wantsTools = false
+    response.content().forEach { block ->
+        when {
+            block.isText() -> finalText.add(block.text().get().text())
+            block.isToolUse() -> wantsTools = true
+        }
+    }
+    if (wantsTools) finalText.add("[Stopped after $MAX_TOOL_TURNS tool-use turns]")
+
+    return finalText.joinToString("\n")
+}
+```
+
+`callTool` returns a `CallToolResult`. Its `content` is a list of blocks, which is why the code narrows to `TextContent` before reading `.text`. A tool that fails does not throw here: it answers with `isError` set, and passing that flag on through `ToolResultBlockParam` lets Claude read the message and try something else. Every tool result carries the `id` of the `tool_use` block it answers, and the assistant turn goes back exactly as returned, so the conversation stays valid for the next call.
+
+### Interactive chat
+
+We'll add the chat loop:
+
+```kotlin
+suspend fun chatLoop() {
+    println("\nMCP Client Started!")
+    println("Type your queries or 'quit' to exit.")
+
+    while (true) {
+        print("\nQuery: ")
+        val message = readlnOrNull() ?: break
+        if (message.trim().lowercase() == "quit") break
+
+        try {
+            val response = processQuery(message)
+            println("\n$response")
+        } catch (e: Exception) {
+            println("\nError: ${e.message}")
+        }
+    }
+}
+```
+
+### Main entry point
+
+Finally, we'll add the main execution function:
+
+```kotlin
+fun main(args: Array<String>) = runBlocking {
+    require(args.isNotEmpty()) { "Usage: java -jar <path> <path_to_server_script>" }
+
+    val apiKey = System.getenv("ANTHROPIC_API_KEY")
+    require(!apiKey.isNullOrBlank()) { "ANTHROPIC_API_KEY environment variable is not set" }
+
+    val client = MCPClient(apiKey)
+    client.use {
+        client.connectToServer(args.first())
+        client.chatLoop()
+    }
+}
+```
+
+## Running the client
+
+To run your client with any MCP server:
+
+```bash
+./gradlew build
+
+# Run the client
+java -jar build/libs/kotlin-mcp-client-0.1.0-all.jar path/to/server.jar # JVM server
+java -jar build/libs/kotlin-mcp-client-0.1.0-all.jar path/to/server.py  # Python server
+java -jar build/libs/kotlin-mcp-client-0.1.0-all.jar path/to/build/index.js # Node server
+```
+
+Alternatively, you can run directly with Gradle:
+
+```bash
+./gradlew run --args="path/to/server.jar"
+```
+
+<Note>
+
+If you're continuing the weather tutorial from the server quickstart, your command might look something like this: `java -jar build/libs/kotlin-mcp-client-0.1.0-all.jar .../samples/weather-stdio-server/build/libs/weather-stdio-server-0.1.0-all.jar`
+
+</Note>
+
+**The client will:**
+
+1. Connect to the specified server
+2. List available tools
+3. Start an interactive chat session where you can:
+   - Enter queries
+   - See tool executions
+   - Get responses from Claude
+
+## How it works
+
+Here's a high-level workflow schema:
+
+```mermaid
+---
+config:
+    theme: neutral
+---
+sequenceDiagram
+    actor User
+    participant Client
+    participant Claude
+    participant MCP_Server as MCP Server
+    participant Tools
+
+    User->>Client: Send query
+    Client<<->>MCP_Server: Get available tools
+    Client->>Claude: Send query with tool descriptions
+    loop Until Claude answers without tool_use blocks, or MAX_TOOL_TURNS is reached
+        Claude-->>Client: Return tool_use blocks
+        Client->>MCP_Server: Request every tool execution
+        MCP_Server->>Tools: Execute chosen tools
+        Tools-->>MCP_Server: Return results
+        MCP_Server-->>Client: Send results
+        Client->>Claude: Replay assistant turn, send all tool results in one message
+    end
+    Claude-->>Client: Provide final response
+    Client-->>User: Display response
+```
+
+When you submit a query:
+
+1. The client gets the list of available tools from the server
+2. Your query is sent to Claude along with tool descriptions
+3. Claude decides which tools (if any) to use
+4. The client executes every requested tool call through the server and forwards the `isError` flag of any call that failed
+5. The client replays the assistant turn and sends all tool results back to Claude in one message, with the tool descriptions attached again
+6. Steps 3 to 5 repeat until Claude answers without tool calls or `MAX_TOOL_TURNS` is reached
+7. The response is displayed to you
+
+## Best practices
+
+1. **Error Handling**
+   - Check `result.isError` on every tool result and forward it with `isError(true)`, since a failing tool answers with that flag instead of throwing
+   - Keep `MAX_TOOL_TURNS` in place so a run that keeps requesting tools stops with a visible message
+   - Leverage Kotlin's type system to model errors explicitly
+   - Wrap external tool and API calls in `try-catch` blocks when exceptions are possible
+   - Provide clear and meaningful error messages
+   - Handle network timeouts and connection issues gracefully
+
+2. **Security**
+   - Store API keys and secrets securely in `local.properties`, environment variables, or secret managers
+   - Validate all external responses to avoid unexpected or unsafe data usage
+   - Be cautious with permissions and trust boundaries when using tools
+
+3. **Environment**
+   - Set `ANTHROPIC_API_KEY` through environment variables rather than hardcoding
+   - Use `.env` files with appropriate `.gitignore` rules for local development
+
+## Troubleshooting
+
+### Server Path Issues
+
+- Double-check the path to your server script is correct
+- Use the absolute path if the relative path isn't working
+- For Windows users, make sure to use forward slashes (/) or escaped backslashes (\\) in the path
+- Make sure that the required runtime is installed (java for Java, npm for Node.js, or uv for Python)
+- Verify the server file has the correct extension (.jar for Java, .js for Node.js or .py for Python)
+
+Example of correct path usage:
+
+```bash
+# Relative path
+java -jar build/libs/kotlin-mcp-client-0.1.0-all.jar ./server/build/libs/server.jar
+
+# Absolute path
+java -jar build/libs/kotlin-mcp-client-0.1.0-all.jar /Users/username/projects/mcp-server/build/libs/server.jar
+
+# Windows path (either format works)
+java -jar build/libs/kotlin-mcp-client-0.1.0-all.jar C:/projects/mcp-server/build/libs/server.jar
+java -jar build/libs/kotlin-mcp-client-0.1.0-all.jar C:\\projects\\mcp-server\\build\\libs\\server.jar
+```
+
+### Build Issues
+
+- Use `./gradlew build` or `./gradlew shadowJar` (not `./gradlew jar`) to create the shadow JAR with all dependencies
+- If you get JDK version errors, ensure your installed JDK is version 17 or higher
+
+### Response Timing
+
+- The first response might take up to 30 seconds to return
+- This is normal and happens while:
+  - The server initializes
+  - Claude processes the query
+  - Tools are being executed
+- Subsequent responses are typically faster
+- Don't interrupt the process during this initial waiting period
+
+### Common Error Messages
+
+If you see:
+
+- `Connection closed`: Check your server path, and run the server command directly to see whether it starts
+- `Tool execution failed`: Verify the tool's required environment variables are set
+- `[Stopped after 10 tool-use turns]`: Claude was still requesting tools when `MAX_TOOL_TURNS` ran out, so raise the cap or narrow the query
+- `ANTHROPIC_API_KEY is not set`: Check your environment variables
+
+</Tab>
 </Tabs>
 
 ## Next steps
