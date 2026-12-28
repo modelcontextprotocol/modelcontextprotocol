@@ -426,7 +426,7 @@ sequenceDiagram
 
     Client->>UserAgent: Open URL
     Client->>Server: tools/call(id: 2, Accept Response, requestState)
-    Note over Server: Server uses requestState to discover url info. <br/> It may need to block until the request is fulfilled.
+    Note over Server: Server uses requestState to discover url info. <br/> It may block until the request is fulfilled<br/>or respond with another InputRequiredResult.
 
     Note over User,UserAgent: User interaction
     UserAgent-->>Server: Interaction complete
