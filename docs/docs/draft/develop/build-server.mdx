@@ -1289,7 +1289,8 @@ logger.info("Processing request")
 
 ### System requirements
 
-- Ruby 2.7 or higher installed.
+- Ruby 3.4 or higher installed.
+- You must use the [Ruby MCP SDK](https://github.com/modelcontextprotocol/ruby-sdk) 1.6.0 or higher (see the [SDK documentation](https://ruby.sdk.modelcontextprotocol.io/)).
 
 ### Set up your environment
 
@@ -1351,13 +1352,25 @@ require "uri"
 
 NWS_API_BASE = "https://api.weather.gov"
 USER_AGENT = "weather-app/1.0"
+
+# Hints for hosts: both tools only read data, and they read it from an outside
+# service (the NWS API). The gem sends all four hints, so set each one
+# explicitly: its defaults (destructive, not idempotent) suit a tool that writes.
+WEATHER_TOOL_ANNOTATIONS = {
+  read_only_hint: true,
+  destructive_hint: false,
+  idempotent_hint: true,
+  open_world_hint: true
+}.freeze
 ```
 
 The `mcp` gem provides the Model Context Protocol SDK for Ruby, with classes for server implementation and stdio transport.
 
+`WEATHER_TOOL_ANNOTATIONS` holds the [annotations](/specification/draft/schema#toolannotations) that both tools share. They tell a host that the tools only read data, and that the data comes from an outside service, so a host can, for example, run them without asking the user to confirm each call. Annotations are hints, not guarantees: a host should rely on them only for servers it trusts.
+
 ### Helper methods
 
-Next, let's add helper methods for querying and formatting data from the National Weather Service API:
+Next, let's add helper methods for querying the National Weather Service API, formatting alerts and reporting errors:
 
 ```ruby
 module HelperMethods
@@ -1367,114 +1380,224 @@ module HelperMethods
     request["User-Agent"] = USER_AGENT
     request["Accept"] = "application/geo+json"
 
-    response = Net::HTTP.start(uri.hostname, uri.port, use_ssl: true) do |http|
+    response = Net::HTTP.start(uri.hostname, uri.port, use_ssl: true, read_timeout: 30) do |http|
       http.request(request)
     end
-
-    raise "HTTP #{response.code}: #{response.message}" unless response.is_a?(Net::HTTPSuccess)
+    return unless response.is_a?(Net::HTTPSuccess)
 
     JSON.parse(response.body)
+  rescue StandardError
+    nil
   end
 
-  def format_alert(feature)
-    properties = feature["properties"]
-
-    <<~ALERT
-      Event: #{properties["event"] || "Unknown"}
-      Area: #{properties["areaDesc"] || "Unknown"}
-      Severity: #{properties["severity"] || "Unknown"}
-      Description: #{properties["description"] || "No description available"}
-      Instructions: #{properties["instruction"] || "No specific instructions provided"}
+  def format_alert(alert)
+    <<~ALERT.chomp
+      Event: #{alert[:event]}
+      Area: #{alert[:area]}
+      Severity: #{alert[:severity]}
+      Description: #{alert[:description]}
+      Instructions: #{alert[:instructions]}
     ALERT
+  end
+
+  # A tool that declares an output schema MUST return conforming structured
+  # content, so a failure path has to be an error result rather than a bare
+  # text one. Error results are exempt from output schema validation.
+  def error_response(text)
+    MCP::Tool::Response.new([{ type: "text", text: text }], error: true)
   end
 end
 ```
 
 ### Implementing tool execution
 
-Now let's define our tool classes. Each tool subclasses `MCP::Tool` and implements the tool logic:
+Now let's define our tool classes. Each tool subclasses `MCP::Tool`, describes itself with class-level declarations, and implements its logic in a `call` class method. Let's start with `get_alerts`:
 
 ```ruby
 class GetAlerts < MCP::Tool
   extend HelperMethods
 
   tool_name "get_alerts"
-  description "Get weather alerts for a US state"
+  title "Get Weather Alerts"
+  description "Get weather alerts for a US state."
+  annotations(**WEATHER_TOOL_ANNOTATIONS)
   input_schema(
     properties: {
       state: {
         type: "string",
+        minLength: 2,
+        maxLength: 2,
         description: "Two-letter US state code (e.g. CA, NY)"
       }
     },
     required: ["state"]
   )
 
-  def self.call(state:)
-    url = "#{NWS_API_BASE}/alerts/active/area/#{state.upcase}"
-    data = make_nws_request(url)
+  output_schema(
+    properties: {
+      alerts: {
+        type: "array",
+        description: "Active alerts, empty if there are none",
+        items: {
+          type: "object",
+          properties: {
+            event: { type: "string", description: "The kind of weather event" },
+            area: { type: "string", description: "The area the alert covers" },
+            severity: { type: "string", description: "How severe the event is" },
+            description: { type: "string", description: "What is happening" },
+            instructions: { type: "string", description: "What people in the area should do" }
+          },
+          required: ["event", "area", "severity", "description", "instructions"]
+        }
+      }
+    },
+    required: ["alerts"]
+  )
 
-    if data["features"].empty?
-      return MCP::Tool::Response.new([{
-        type: "text",
-        text: "No active alerts for this state."
-      }])
+  class << self
+    def call(state:, server_context: nil)
+      state_code = state.upcase
+      data = make_nws_request("#{NWS_API_BASE}/alerts/active/area/#{state_code}")
+      return error_response("Unable to fetch alerts for #{state_code}.") unless data.is_a?(Hash) && data["features"]
+
+      # No alerts is an empty list, not an error.
+      alerts = data["features"].map do |feature|
+        properties = feature["properties"] || {}
+        {
+          event: properties["event"] || "Unknown",
+          area: properties["areaDesc"] || "Unknown",
+          severity: properties["severity"] || "Unknown",
+          description: properties["description"] || "No description available",
+          instructions: properties["instruction"] || "No specific instructions provided"
+        }
+      end
+
+      text = if alerts.empty?
+        "No active alerts for #{state_code}."
+      else
+        alerts.map { |alert| format_alert(alert) }.join("\n---\n")
+      end
+
+      MCP::Tool::Response.new(
+        [{ type: "text", text: text }],
+        structured_content: { alerts: alerts }
+      )
     end
-
-    alerts = data["features"].map { |feature| format_alert(feature) }
-    MCP::Tool::Response.new([{
-      type: "text",
-      text: alerts.join("\n---\n")
-    }])
   end
 end
+```
 
+The `output_schema` tells clients what shape of data to expect, and each `description` explains a field to whoever reads the schema. `get_alerts` wraps its list in an object because clients that use protocol version 2025-11-25 or earlier only accept an object at the top level of an output schema.
+
+Then add `get_forecast`:
+
+```ruby
 class GetForecast < MCP::Tool
   extend HelperMethods
 
   tool_name "get_forecast"
-  description "Get weather forecast for a location"
+  title "Get Weather Forecast"
+  description "Get weather forecast for a location."
+  annotations(**WEATHER_TOOL_ANNOTATIONS)
   input_schema(
     properties: {
       latitude: {
         type: "number",
+        minimum: -90,
+        maximum: 90,
         description: "Latitude of the location"
       },
       longitude: {
         type: "number",
+        minimum: -180,
+        maximum: 180,
         description: "Longitude of the location"
       }
     },
     required: ["latitude", "longitude"]
   )
 
-  def self.call(latitude:, longitude:)
-    # First get the forecast grid endpoint.
-    points_url = "#{NWS_API_BASE}/points/#{latitude},#{longitude}"
-    points_data = make_nws_request(points_url)
+  output_schema(
+    type: "object",
+    properties: {
+      latitude: { type: "number", description: "Latitude the forecast is for" },
+      longitude: { type: "number", description: "Longitude the forecast is for" },
+      periods: {
+        type: "array",
+        description: "The forecast periods, soonest first",
+        items: {
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            temperature: { type: "integer" },
+            temperature_unit: { type: "string" },
+            wind_speed: { type: "string" },
+            wind_direction: { type: "string" },
+            detailed_forecast: { type: "string" }
+          },
+          required: ["name", "temperature", "temperature_unit", "wind_speed", "wind_direction", "detailed_forecast"]
+        }
+      }
+    },
+    required: ["latitude", "longitude", "periods"]
+  )
 
-    # Get the forecast URL from the points response.
-    forecast_url = points_data["properties"]["forecast"]
-    forecast_data = make_nws_request(forecast_url)
+  class << self
+    def call(latitude:, longitude:, server_context: nil)
+      # First get the forecast grid endpoint. NWS redirects coordinates with more
+      # than 4 decimal places, so round them.
+      points_data = make_nws_request(format("%s/points/%.4f,%.4f", NWS_API_BASE, latitude, longitude))
+      forecast_url = points_data.dig("properties", "forecast") if points_data.is_a?(Hash)
+      return error_response("Unable to fetch forecast data for this location.") unless forecast_url
 
-    # Format the periods into a readable forecast.
-    periods = forecast_data["properties"]["periods"]
-    forecasts = periods.first(5).map do |period|
-      <<~FORECAST
-        #{period["name"]}:
-        Temperature: #{period["temperature"]}°#{period["temperatureUnit"]}
-        Wind: #{period["windSpeed"]} #{period["windDirection"]}
-        Forecast: #{period["detailedForecast"]}
-      FORECAST
+      forecast_data = make_nws_request(forecast_url)
+      return error_response("Unable to fetch detailed forecast.") unless forecast_data.is_a?(Hash)
+
+      # Only show the next 5 periods.
+      periods = (forecast_data.dig("properties", "periods") || []).first(5)
+      return error_response("No forecast periods available.") if periods.empty?
+
+      forecast = {
+        latitude: latitude,
+        longitude: longitude,
+        periods: periods.map do |period|
+          {
+            name: period["name"],
+            temperature: period["temperature"],
+            temperature_unit: period["temperatureUnit"],
+            wind_speed: period["windSpeed"],
+            wind_direction: period["windDirection"],
+            detailed_forecast: period["detailedForecast"]
+          }
+        end
+      }
+
+      text = forecast[:periods].map do |period|
+        <<~FORECAST.chomp
+          #{period[:name]}:
+          Temperature: #{period[:temperature]}°#{period[:temperature_unit]}
+          Wind: #{period[:wind_speed]} #{period[:wind_direction]}
+          Forecast: #{period[:detailed_forecast]}
+        FORECAST
+      end.join("\n---\n")
+
+      MCP::Tool::Response.new(
+        [{ type: "text", text: text }],
+        structured_content: forecast
+      )
     end
-
-    MCP::Tool::Response.new([{
-      type: "text",
-      text: forecasts.join("\n---\n")
-    }])
   end
 end
 ```
+
+Each tool returns its result in two forms:
+
+- `content`, the first argument of `MCP::Tool::Response.new`, holds text for the model to read.
+- `structured_content` holds the same data as JSON that matches the tool's output schema, for applications to use directly. See [Structured Content](/specification/draft/server/tools#structured-content) in the specification.
+
+The constraints in each `input_schema`, such as `minimum: -90`, become part of the schema that clients see, and the SDK rejects a call that breaks them before your code runs.
+
+When a request to the weather service fails, the tool returns `error_response`. The client receives it as a tool result marked as an error, so the model can see what went wrong.
 
 ### Running the server
 
@@ -1484,12 +1607,16 @@ Finally, initialize and run the server:
 server = MCP::Server.new(
   name: "weather",
   version: "1.0.0",
-  tools: [GetAlerts, GetForecast]
+  tools: [GetAlerts, GetForecast],
+  # The gem otherwise advertises prompts, resources and logging as well.
+  capabilities: { tools: {} }
 )
 
 transport = MCP::Server::Transports::StdioTransport.new(server)
 transport.open
 ```
+
+`capabilities` tells clients what the server offers. This one has only tools, so it lists nothing else.
 
 Your server is complete! Run `bundle exec ruby weather.rb` to start the MCP server, which will listen for messages from MCP hosts.
 
