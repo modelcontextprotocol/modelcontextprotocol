@@ -171,7 +171,7 @@ To invoke a tool, clients send a `tools/call` request:
 }
 ```
 
-If the response to a `tools/call` request is lost, the tool may already have run, and calling it again can repeat its effects.
+If the response to a `tools/call` request is lost, the tool may already have run, and calling it again can repeat its effects. For tools from trusted servers, the `readOnlyHint` and `idempotentHint` [annotations](/specification/2026-07-28/schema#toolannotations) can help clients decide whether a retry is safe.
 
 ### Input Required Tool Results
 
