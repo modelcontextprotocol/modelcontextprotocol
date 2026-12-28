@@ -49,6 +49,32 @@ into model context.
 
 ## Capabilities
 
+### Client Capabilities
+
+Clients with Skills enabled **SHOULD** advertise support on each request,
+including `tools/list`. For protocol revision `2026-07-28` and later, include
+the following in `params._meta` alongside the other
+[request metadata](/specification/draft/basic/index#_meta):
+
+```json
+{
+  "io.modelcontextprotocol/clientCapabilities": {
+    "extensions": {
+      "io.modelcontextprotocol/skills": {}
+    }
+  }
+}
+```
+
+The empty object declares Skills support with no client settings. Clients
+**MUST NOT** send `directoryRead` as a client setting.
+
+For [initialization-based versions](/extensions/overview#initialization-based-versions)
+that negotiate extensions, put the same `"io.modelcontextprotocol/skills": {}`
+entry in `params.capabilities.extensions` of the `initialize` request.
+
+### Server Capabilities
+
 Servers that support Skills **MUST** declare both the `resources` capability and
 the `io.modelcontextprotocol/skills` extension in
 [`server/discover`](/specification/draft/server/discover):
@@ -70,14 +96,17 @@ Servers that declare this extension **MUST** implement `skills/list` and
 `skills/get`. Skill files are served through `resources/read`.
 
 The optional `directoryRead` setting indicates support for
-`resources/directory/read` and defaults to `false`. An empty extension object
-indicates support without directory reading. Clients issue `skills/list` and
-`skills/get` only after observing the server's declaration.
+`resources/directory/read` and defaults to `false`. An empty server settings object
+indicates support without directory reading.
+
+When a client omits the Skills entry, the server **MUST NOT** assume support
+and **MAY** offer fallback tools. Servers **SHOULD NOT** reject an otherwise
+valid `skills/list` or `skills/get` request solely because the entry is absent.
 
 <Note>
   These examples use protocol revision `2026-07-28` or later. For brevity, the
-  request examples omit `_meta`. Every request **MUST** include the required
-  [request metadata](/specification/draft/basic/index#_meta).
+  request examples below omit `_meta`. Every request **MUST** include the
+  required [request metadata](/specification/draft/basic/index#_meta).
 </Note>
 
 ## Protocol Messages
@@ -389,6 +418,18 @@ including after a restart.
 </Note>
 
 ## Implementation Requirements
+
+### Clients
+
+Clients advertising Skills **MUST** support the following operations:
+
+- Discover skills with `skills/list`.
+- Look up a skill by URI with `skills/get` without first listing skills.
+- Read files on demand with `resources/read` from the originating server.
+
+Clients **MUST** check that the server declares Skills before calling
+`skills/list` or `skills/get`. [Directory reads](#reading-directories) are
+optional and require the server to declare `directoryRead: true`.
 
 ### Servers
 
