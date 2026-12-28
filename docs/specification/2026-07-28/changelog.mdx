@@ -69,6 +69,15 @@ the previous revision, [2025-11-25](/specification/2025-11-25).
     refresh tokens **SHOULD** list `refresh_token` in their `grant_types` metadata, and MCP
     servers **SHOULD NOT** advertise `offline_access`
     ([SEP-2207](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2207)).
+14. Clarify scope accumulation in the
+    [step-up authorization flow](/specification/2026-07-28/basic/authorization#step-up-authorization-flow):
+    clients request the union of their previously requested scopes and the newly challenged
+    scopes, and servers are not required to include previously granted scopes in a challenge
+    ([SEP-2350](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2350)).
+15. Specify that MCP uses the default `oauth-authorization-server` well-known URI suffix from
+    [RFC 8414](https://datatracker.ietf.org/doc/html/rfc8414#section-3.1) for
+    [authorization server metadata discovery](/specification/2026-07-28/basic/authorization/authorization-server-discovery#authorization-server-metadata-discovery)
+    ([SEP-2351](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2351)).
 
 ## Deprecated
 
