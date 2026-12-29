@@ -1386,8 +1386,8 @@ Here's an example of what it should look like if connected to the weather server
 Before starting, ensure your system meets these requirements:
 
 - macOS, Windows, or Linux computer
-- Ruby 3.2.0 or higher installed (required by the [Anthropic SDK](https://github.com/anthropics/anthropic-sdk-ruby))
-- Anthropic API key (Claude)
+- Ruby 3.4 or higher installed
+- You must use the [Ruby MCP SDK](https://github.com/modelcontextprotocol/ruby-sdk) 1.6.0 or higher (see the [SDK documentation](https://ruby.sdk.modelcontextprotocol.io/))
 
 ## Setting Up Your Environment
 
@@ -1453,7 +1453,7 @@ Make sure you keep your `ANTHROPIC_API_KEY` secure!
 
 ### Basic Client Structure
 
-First, let's set up our requires and create the basic client class:
+First, let's set up our requires in `client.rb`, and create the class that holds the connection and the conversation:
 
 ```ruby
 require "anthropic"
@@ -1467,125 +1467,212 @@ class MCPClient
   # plus the reply, so leave room for both.
   MAX_TOKENS = 10000
   MAX_TOOL_TURNS = 10
+  SYSTEM_PROMPT = "You are a helpful assistant. Use the available tools when they help answer the question."
+  # Image types the Messages API accepts.
+  SUPPORTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"].freeze
 
   def initialize
     @mcp_client = nil
     @transport = nil
     @anthropic_client = nil
+    @tools = []
+    @messages = []
   end
 
   # methods will go here
 end
 ```
 
+`@messages` holds the conversation, so Claude can answer follow-up questions.
+
+The methods in the following sections go inside the `MCPClient` class, in the order shown, so indent them one level when you add them.
+
 ### Server Connection Management
 
-Next, we'll implement the method to connect to an MCP server:
+Next, we'll add the method that connects to a server:
 
 ```ruby
-def connect_to_server(server_script_path)
-  command = case File.extname(server_script_path)
-  when ".rb"
-    "ruby"
-  when ".py"
-    "python3"
-  when ".js"
-    "node"
-  else
-    raise ArgumentError, "Server script must be a .rb, .py, or .js file."
+def connect_to_server(server_command)
+  @transport = MCP::Client::Stdio.new(command: server_command.first, args: server_command.drop(1))
+  @mcp_client = MCP::Client.new(transport: @transport)
+  @mcp_client.connect(client_info: { name: "mcp-client-ruby", version: "1.0.0" })
+
+  # The tools are listed once, here; this client doesn't follow later changes.
+  @tools = @mcp_client.tools
+
+  # The spec says clients SHOULD validate structured results against the
+  # schema the tool declares. This SDK's client does not do it, so compile
+  # each declared schema once here and check results as they arrive.
+  @output_schemas = @tools.each_with_object({}) do |tool, schemas|
+    schemas[tool.name] = MCP::Tool::OutputSchema.new(tool.output_schema) if tool.output_schema
   end
 
-  @transport = MCP::Client::Stdio.new(command: command, args: [server_script_path])
-  @mcp_client = MCP::Client.new(transport: @transport)
-  @mcp_client.connect
-
-  tool_names = @mcp_client.tools.map(&:name)
+  tool_names = @tools.map(&:name)
   puts "\nConnected to server with tools: #{tool_names}"
 end
 ```
 
+`MCP::Client::Stdio` takes the command that starts the server. `connect` launches the server as a subprocess, talks to it over stdio, and agrees a protocol version with it. The connection stays open until `cleanup` closes it.
+
+A tool can declare an output schema for its structured results. The Ruby SDK's client doesn't check results against it, so this method prepares the schemas for `process_query` to use.
+
+### Converting Tool Results
+
+MCP and the Messages API use different content blocks, so a tool result has to be converted before it goes to Claude. Add this method to do that:
+
+```ruby
+# Translate an MCP tool result into content for an Anthropic tool_result.
+#
+# MCP and Anthropic content blocks differ, so each kind is converted. A kind
+# the model cannot take becomes a placeholder rather than vanishing, so the
+# model knows something was there.
+def tool_result_content(result)
+  blocks = Array(result["content"])
+  content = blocks.map do |block|
+    if block["type"] == "text"
+      { type: "text", text: block["text"] }
+    elsif block["type"] == "image" && SUPPORTED_IMAGE_TYPES.include?(block["mimeType"])
+      { type: "image", source: { type: "base64", media_type: block["mimeType"], data: block["data"] } }
+    elsif block["type"] == "resource" && block.dig("resource", "text")
+      { type: "text", text: block.dig("resource", "text") }
+    else
+      { type: "text", text: "[unsupported result type: #{block["type"]}]" }
+    end
+  end
+
+  content.reject! { |block| block[:text] == "" }
+  structured = result["structuredContent"]
+  has_text = blocks.any? { |block| block["type"] == "text" && !block["text"].to_s.empty? }
+  if !structured.nil? && !has_text
+    content << { type: "text", text: structured.to_json }
+  end
+
+  content
+end
+```
+
+Text and supported images are passed on, and a text resource becomes its text. Anything else, such as audio, becomes a placeholder. Empty text is dropped, because the Messages API rejects empty text blocks. If a result has structured content but no text, Claude gets the structured content as JSON.
+
 ### Query Processing Logic
 
-Now let's add the core functionality for processing queries and handling tool calls. Each turn runs every tool Claude asks for, sends all of the results back in one message, and calls Claude again with the tools attached, until Claude answers without a tool call or `MAX_TOOL_TURNS` is reached:
+Now let's add the core functionality for processing queries and handling tool calls:
 
 ```ruby
 def process_query(query)
-  messages = [{ role: "user", content: query }]
+  history_length = @messages.length
+  @messages << { role: "user", content: query }
 
-  available_tools = @mcp_client.tools.map do |tool|
+  available_tools = @tools.map do |tool|
     { name: tool.name, description: tool.description, input_schema: tool.input_schema }
   end
 
   final_text = []
 
-  # Initial Claude API call with tools.
-  response = chat(messages, available_tools)
+  (0..MAX_TOOL_TURNS).each do |turn|
+    # Tools are passed on every call so Claude can keep calling them.
+    response = anthropic_client.messages.create(
+      model: ANTHROPIC_MODEL,
+      max_tokens: MAX_TOKENS,
+      system: SYSTEM_PROMPT,
+      messages: @messages,
+      tools: available_tools
+    )
 
-  # Keep calling tools until Claude answers without one, up to a cap.
-  MAX_TOOL_TURNS.times do
-    tool_uses = []
-    response.content.each do |block|
-      case block
-      when Anthropic::Models::TextBlock
-        final_text << block.text
-      when Anthropic::Models::ToolUseBlock
-        tool_uses << block
-      end
+    if response.stop_reason == :refusal
+      # Drop the refused query so a follow-up doesn't send it again.
+      @messages.slice!(history_length..)
+      final_text << "[The model declined to answer; the query is not kept in history]"
+      break
     end
 
-    return final_text.join("\n") if tool_uses.empty?
+    response.content.grep(Anthropic::Models::TextBlock) { |block| final_text << block.text }
+
+    if response.stop_reason == :max_tokens
+      final_text << "[Reply cut off at the max_tokens limit]"
+      break
+    end
+    if response.stop_reason != :tool_use
+      # The API rejects an empty assistant message, so an empty reply isn't kept.
+      @messages << { role: "assistant", content: assistant_content(response) } unless response.content.empty?
+      break
+    end
+    if turn == MAX_TOOL_TURNS
+      final_text << "[Stopped after #{MAX_TOOL_TURNS} tool-use turns]"
+      break
+    end
 
     # Execute every tool call in this response and collect the results.
+    tool_uses = response.content.grep(Anthropic::Models::ToolUseBlock)
     tool_results = tool_uses.map do |tool_use|
-      result = @mcp_client.call_tool(name: tool_use.name, arguments: tool_use.input)
       final_text << "[Calling tool #{tool_use.name} with args #{tool_use.input.to_json}]"
-
-      is_error = result.dig("result", "isError") == true
-
-      # content is a list of block types, so forward only the text ones.
-      tool_result_content = result.dig("result", "content")
-      result_text = if tool_result_content.is_a?(Array)
-        tool_result_content.filter_map { |content_item| content_item["text"] }.join("\n")
-      else
-        tool_result_content.to_s
+      begin
+        result = @mcp_client.call_tool(name: tool_use.name, arguments: tool_use.input)
+      rescue MCP::Client::ServerError => e
+        # A rejected call is the model's mistake to correct, so it goes back as
+        # a failed tool_result rather than ending the query. Every tool_use
+        # still needs a matching result.
+        final_text << "[#{tool_use.name} failed: #{e.message}]"
+        next {
+          type: "tool_result",
+          tool_use_id: tool_use.id,
+          content: "Tool call #{tool_use.name} failed: #{e.message}",
+          is_error: true
+        }
       end
 
-      { type: "tool_result", tool_use_id: tool_use.id, content: result_text, is_error: is_error }
+      # structured_content is data the application can use directly; when a
+      # tool returns an array, count its items rather than re-reading prose.
+      is_error = result.dig("result", "isError") == true
+      structured = result.dig("result", "structuredContent")
+      unless is_error
+        @output_schemas[tool_use.name]&.validate_result(structured)
+        final_text << "[#{tool_use.name} returned #{structured.length} items]" if structured.is_a?(Array)
+      end
+
+      {
+        type: "tool_result",
+        tool_use_id: tool_use.id,
+        content: tool_result_content(result["result"]),
+        is_error: is_error
+      }
     end
 
-    # Append the assistant's response and all tool results, in one user
-    # message, to the history. Every tool_use needs a matching tool_result.
-    messages << { role: "assistant", content: assistant_content(response) }
-    messages << { role: "user", content: tool_results }
-
-    response = chat(messages, available_tools)
+    # Every tool_use needs a matching tool_result, all in one user message.
+    @messages << { role: "assistant", content: assistant_content(response) }
+    @messages << { role: "user", content: tool_results }
   end
 
-  # The turn cap was hit. Keep the last response's text. If it asked for
-  # more tools, say they were not run.
-  response.content.each do |block|
-    final_text << block.text if block.is_a?(Anthropic::Models::TextBlock)
-  end
-  if response.content.any?(Anthropic::Models::ToolUseBlock)
-    final_text << "[Stopped after #{MAX_TOOL_TURNS} tool-use turns]"
-  end
   final_text.join("\n")
 end
 ```
 
+The method sends the conversation to Claude and loops while Claude asks for tools. Each turn replays Claude's message, thinking blocks included, and answers all of its `tool_use` blocks in a single user message. The Messages API rejects a conversation where those two do not line up.
+
+`stop_reason` says why Claude stopped, and the client handles each case:
+
+- `:tool_use`: Claude wants to call tools. The client runs them and continues the loop, for up to `MAX_TOOL_TURNS` rounds.
+- `:max_tokens`: the reply was cut off. The client shows the partial reply, says that it is incomplete, and doesn't keep it in the conversation.
+- `:refusal`: Claude declined to answer. The client says so, and removes the query from the conversation.
+- Anything else, usually `:end_turn`: the client treats the reply as complete.
+
+Without these checks, a refused or cut-off reply could look like an empty answer.
+
+A tool call can fail in two ways. If the tool itself fails, `call_tool` returns a result with `isError` set. If the server rejects the call, `call_tool` raises an `MCP::Client::ServerError`. Both go back to Claude as a failed tool result, so it can correct itself and try again. Any other error, such as a closed connection or a result that doesn't match the tool's output schema, ends the query and is shown to the user.
+
 ### Interactive Chat Interface
 
-Now we'll add the chat loop and cleanup functionality, followed by the private helpers that `process_query` relies on:
+Now we'll add the chat loop and cleanup functionality:
 
 ```ruby
 def chat_loop
   puts <<~MESSAGE
     MCP Client Started!
-    Type your queries or 'quit' to exit.
+    Type your queries, 'clear' to forget the conversation, or 'quit' to exit.
   MESSAGE
 
   loop do
     print "\nQuery: "
+    $stdout.flush # a pipe is not line-buffered, so show the prompt before waiting
     line = $stdin.gets
     break if line.nil?
 
@@ -1593,10 +1680,19 @@ def chat_loop
     break if query.downcase == "quit"
     next if query.empty?
 
+    if query.downcase == "clear"
+      @messages = []
+      puts "\nConversation cleared."
+      next
+    end
+
+    history_length = @messages.length
     begin
       response = process_query(query)
       puts "\n#{response}"
     rescue => e
+      # Drop the failed query so a follow-up doesn't send it again.
+      @messages.slice!(history_length..)
       puts "\nError: #{e.message}"
     end
   end
@@ -1605,7 +1701,13 @@ end
 def cleanup
   @transport&.close
 end
+```
 
+If a query fails, the chat loop shows the error and carries on with the next one.
+
+Then add the two helpers that `process_query` uses. They are only needed inside the class, so they go below `private`:
+
+```ruby
 private
 
 # Convert a response's content blocks back into request parameters. Thinking
@@ -1626,35 +1728,27 @@ def assistant_content(response)
   end
 end
 
-# Tools are passed on every call so Claude can keep calling them across turns.
-def chat(messages, tools)
-  anthropic_client.messages.create(
-    model: ANTHROPIC_MODEL,
-    max_tokens: MAX_TOKENS,
-    messages: messages,
-    tools: tools
-  )
-end
-
 def anthropic_client
   @anthropic_client ||= Anthropic::Client.new(api_key: ENV["ANTHROPIC_API_KEY"])
 end
 ```
 
+The Anthropic client is created only when it is first needed, so the MCP connection works without an API key.
+
 ### Main Entry Point
 
-Finally, we'll add the main execution logic:
+Finally, we'll add the main execution logic, outside the class:
 
 ```ruby
 if ARGV.empty?
-  puts "Usage: ruby client.rb <path_to_server_script>"
+  warn "Usage: bundle exec ruby client.rb <server_command> [args...]"
   exit 1
 end
 
 client = MCPClient.new
 
 begin
-  client.connect_to_server(ARGV[0])
+  client.connect_to_server(ARGV)
 
   api_key = ENV["ANTHROPIC_API_KEY"]
   if api_key.nil? || api_key.empty?
@@ -1666,13 +1760,19 @@ begin
   end
 
   client.chat_loop
+rescue Interrupt
+  # Ctrl-C: stop without a backtrace; `ensure` still cleans up.
+  puts
+  exit 130
 rescue => e
-  puts "Error: #{e.message}"
+  warn "Error: #{e.message}"
   exit 1
 ensure
   client.cleanup
 end
 ```
+
+Without an API key, the client still connects and lists the server's tools, so you can check the connection first.
 
 You can find the complete `client.rb` file [here](https://github.com/modelcontextprotocol/quickstart-resources/blob/main/mcp-client-ruby/client.rb).
 
@@ -1680,60 +1780,55 @@ You can find the complete `client.rb` file [here](https://github.com/modelcontex
 
 ### 1. Client Initialization
 
-- The `MCPClient` class initializes with nil references for lazy setup
-- The Anthropic client is lazily initialized via the `anthropic_client` method
-- Uses `dotenv` to load environment variables from `.env`
+- The `MCPClient` class holds the connection, the tool list and the conversation
+- `dotenv` loads environment variables from `.env`
+- The Anthropic client is created only when it is first needed
 
 ### 2. Server Connection
 
-- Supports Ruby, Python, and Node.js servers
-- Uses `File.extname` to determine the server script type
-- Uses `MCP::Client::Stdio` for stdio transport
-- Initializes the MCP client and lists available tools
+- Accepts any command that starts a stdio server, with its arguments
+- Launches the server as a subprocess
+- Uses the newest protocol version that both sides support, falling back to the `2025-11-25` handshake for older servers
+- Lists the available tools once the connection is open
 
 ### 3. Query Processing
 
-- Maps MCP tools to Anthropic tool format (`name`, `description`, `input_schema`)
-- Uses `Anthropic::Models::TextBlock` and `Anthropic::Models::ToolUseBlock` for pattern matching
-- Loops up to `MAX_TOOL_TURNS` times, running every tool call in each response
-- Executes tool calls via `@mcp_client.call_tool`
-- Extracts tool result content with `result.dig("result", "content")` and the error flag with `result.dig("result", "isError")`
-- Sends all of a turn's `tool_result` blocks in a single user message, each with its `tool_use_id` and `is_error`
-- Replays the assistant turn with `assistant_content`, which round-trips thinking blocks with their signatures intact
-- Uses the `chat` helper, which passes `tools` and `MAX_TOKENS` on every API call
+- Keeps the conversation, so follow-up questions work
+- Runs every tool call of a turn, then answers them all in one message
+- Keeps looping while Claude asks for tools, up to `MAX_TOOL_TURNS`
+- Checks `stop_reason` to report cut-off and refused replies
+- Validates structured results against the tool's output schema
 
 ### 4. Interactive Interface
 
 - Provides a simple command-line interface
-- Handles user input and displays responses
-- Skips empty queries
-- Includes basic error handling
+- `clear` starts a new conversation, and `quit` exits
+- A failing query is reported without ending the session
 
 ### 5. Resource Management
 
-- Proper cleanup of the transport via `begin`...`ensure`
-- Top-level `rescue` for error handling
-- API key validation after server connection
+- `cleanup` closes the connection and shuts the server subprocess down
+- The main code calls it in an `ensure` block, so it also runs after an error or Ctrl-C
 
 ## Running the Client
 
-To run your client with any MCP server:
+To run your client, pass it the command that starts the server:
 
 ```bash
-bundle exec ruby client.rb path/to/server.rb # ruby server
-bundle exec ruby client.rb path/to/server.py # python server
-bundle exec ruby client.rb path/to/build/index.js # node server
+bundle exec ruby client.rb ruby /path/to/server.rb # Ruby server
+bundle exec ruby client.rb uv --directory /path/to/server run server.py # Python server
+bundle exec ruby client.rb node /path/to/build/index.js # Node.js server
 ```
 
 <Note>
 
-If you're continuing [the weather tutorial from the server quickstart](https://github.com/modelcontextprotocol/quickstart-resources/tree/main/weather-server-ruby), your command might look something like this: `bundle exec ruby client.rb /path/to/weather-server-ruby/weather.rb`
+If you're continuing [the weather tutorial from the server quickstart](https://github.com/modelcontextprotocol/quickstart-resources/tree/main/weather-server-ruby), your command might look something like this: `bundle exec ruby client.rb ruby .../quickstart-resources/weather-server-ruby/weather.rb`
 
 </Note>
 
 The client will:
 
-1. Connect to the specified server
+1. Start the server and connect to it
 2. List available tools
 3. Start an interactive chat session where you can:
    - Enter queries
@@ -1744,27 +1839,26 @@ The client will:
 
 When you submit a query:
 
-1. The client gets the list of available tools from the server
-2. Your query is sent to Claude along with tool descriptions
+1. The client adds your query to the conversation
+2. The conversation is sent to Claude along with the tool descriptions
 3. Claude decides which tools (if any) to use
-4. The client executes every requested tool call through the server
-5. The assistant turn and all tool results are sent back to Claude, with the tools attached again
-6. Steps 3 to 5 repeat until Claude answers without a tool call or `MAX_TOOL_TURNS` is reached
-7. Claude provides a natural language response
-8. The response is displayed to you
+4. The client executes any requested tool calls through the server
+5. Results are sent back to Claude, and steps 3 to 5 repeat while Claude keeps asking for tools, up to `MAX_TOOL_TURNS`
+6. Claude provides a natural language response
+7. The response is displayed to you
 
 ## Best practices
 
 1. **Error Handling**
-   - Wrap tool calls in `begin`...`rescue` blocks
-   - Check `isError` on each tool result and forward it as `is_error` rather than expecting a failing tool to raise
+   - Check `isError` on each result, because a failing tool returns a result rather than raising
+   - Check `stop_reason`, so a cut-off or refused reply is not mistaken for a complete one
+   - Keep the tool loop capped so a query that never settles still returns
    - Provide meaningful error messages
    - Gracefully handle connection issues
 
 2. **Resource Management**
-   - Always close the transport when done
-   - Use `begin`...`ensure` for proper cleanup
-   - Cap tool-use turns with `MAX_TOOL_TURNS` so one query cannot loop indefinitely
+   - Always close the connection, for example in an `ensure` block
+   - Keep it open for as long as you need the server
    - Handle server disconnections
 
 3. **Security**
@@ -1778,25 +1872,25 @@ When you submit a query:
 
 ## Troubleshooting
 
-### Server Path Issues
+### Server Command Issues
 
-- Double-check the path to your server script is correct
-- Use the absolute path if the relative path isn't working
+- Run the server command on its own first, to check that it starts
+- Use absolute paths if relative paths aren't working
+- For a Python server that is a `uv` project, use `uv --directory <folder> run <file>`, so that it runs with its own dependencies
 - For Windows users, make sure to use forward slashes (/) or escaped backslashes (\\) in the path
-- Verify the server file has the correct extension (.py for Python, .js for Node.js, or .rb for Ruby)
 
-Example of correct path usage:
+Example of correct usage:
 
 ```bash
 # Relative path
-bundle exec ruby client.rb ./server/weather.rb
+bundle exec ruby client.rb ruby ./weather/weather.rb
 
 # Absolute path
-bundle exec ruby client.rb /Users/username/projects/mcp-server/weather.rb
+bundle exec ruby client.rb ruby /Users/username/projects/weather/weather.rb
 
 # Windows path (either format works)
-bundle exec ruby client.rb C:/projects/mcp-server/weather.rb
-bundle exec ruby client.rb C:\\projects\\mcp-server\\weather.rb
+bundle exec ruby client.rb ruby C:/projects/weather/weather.rb
+bundle exec ruby client.rb ruby C:\\projects\\weather\\weather.rb
 ```
 
 ### Response Timing
@@ -1813,11 +1907,11 @@ bundle exec ruby client.rb C:\\projects\\mcp-server\\weather.rb
 
 If you see:
 
-- `Failed to spawn server process`: Ensure the command (`ruby`, `python3`, `node`) is available
+- `Failed to spawn server process`: Ensure the command (`ruby`, `uv`, `node`) is available
 - `Server process has exited` or `Failed to write to server process`: Check your server path, and run the server command directly to see whether it starts
 - `Tool execution failed`: Verify the tool's required environment variables are set
 - `Anthropic::Errors::AuthenticationError`: Check your `.env` file has a valid `ANTHROPIC_API_KEY`
-- `[Stopped after 10 tool-use turns]`: Claude kept asking for tools, so the client stopped at `MAX_TOOL_TURNS` and returned the text collected so far
+- `[Stopped after 10 tool-use turns]`: Claude kept asking for tools, so the client stopped at `MAX_TOOL_TURNS` and showed the text collected so far
 
 </Tab>
 
