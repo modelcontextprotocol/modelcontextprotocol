@@ -158,7 +158,7 @@ Since Inspector 2.21.0 the web client imports a server from its card, shows a co
 - **A URL** is fetched as a card. If it isn't one, the reserved location `<url>/server-card` is tried once, and the validation results say which URL answered.
 - **A bare domain** (`example.com`) is looked up at `https://example.com/.well-known/ai-catalog.json`. A URL ending in `/.well-known/ai-catalog.json` is read as a catalog too, so a local server's `http://localhost:3000/.well-known/ai-catalog.json` works.
 
-**Fetch** is a split button: its arrow switches it to **Check**, which runs the [hosting checks](#hosting-checks) instead of importing. It is enabled once the field holds a target the selected action accepts.
+**Fetch** is a split button: its arrow switches it to **Check**, which runs the [hosting checks](#hosting-checks) instead of importing. **Check** takes a card URL, a catalog URL, or a domain. It checks a URL exactly as given, without trying `<url>/server-card`, so enter the card's URL rather than the MCP server's. The button is enabled once the field holds a target the selected action accepts.
 
 <Frame caption="The first step, with an MCP server URL entered. Fetch looks the card up at that URL, then at its reserved /server-card location.">
   <img src="/images/inspector/web-server-card-fetch.png" />
