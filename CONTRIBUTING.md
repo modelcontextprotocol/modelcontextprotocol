@@ -14,6 +14,7 @@ The following software is required to work on the spec:
 - TypeScript JSON Schema (for generating JSON schema)
 - [Mintlify](https://mintlify.com/) (installed with the npm dependencies)
 - nvm (optional, for managing Node versions)
+- On Windows, [WSL](https://learn.microsoft.com/windows/wsl/install) (schema generation does not work natively)
 
 ### Getting Started
 
@@ -187,8 +188,9 @@ use the checked title and preserve disclosures and co-author trailers in the bod
 ## AI Contributions
 
 If you are using any kind of AI assistance to contribute to Model Context Protocol, it must be
-disclosed in the pull request or issue. See [AI_POLICY.md](AI_POLICY.md) for the full policy,
-including disclosure expectations and what we look for in AI-assisted contributions.
+disclosed. See the [AI Contribution Policy](https://modelcontextprotocol.io/community/ai-policy)
+for the full policy, including disclosure expectations and what we look for in AI-assisted
+contributions.
 
 ## License
 

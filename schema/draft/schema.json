@@ -226,7 +226,7 @@
                     "type": "string"
                 },
                 "structuredContent": {
-                    "description": "An optional JSON value that represents the structured result of the tool call.\n\nThis can be any JSON value (object, array, string, number, boolean, or null)\nthat conforms to the tool's outputSchema if one is defined."
+                    "description": "An optional JSON value that represents the structured result of the tool call.\n\nThis can be any JSON value (object, array, string, number, boolean, or null).\nIf the tool defines an outputSchema, the value conforms to it unless `isError` is `true`."
                 }
             },
             "required": [
@@ -312,24 +312,36 @@
                     "description": "Present if the client supports elicitation from the server.",
                     "properties": {
                         "form": {
-                            "$ref": "#/$defs/JSONObject"
+                            "additionalProperties": {
+                                "$ref": "#/$defs/JSONValue"
+                            },
+                            "type": "object"
                         },
                         "url": {
-                            "$ref": "#/$defs/JSONObject"
+                            "additionalProperties": {
+                                "$ref": "#/$defs/JSONValue"
+                            },
+                            "type": "object"
                         }
                     },
                     "type": "object"
                 },
                 "experimental": {
                     "additionalProperties": {
-                        "$ref": "#/$defs/JSONObject"
+                        "additionalProperties": {
+                            "$ref": "#/$defs/JSONValue"
+                        },
+                        "type": "object"
                     },
                     "description": "Experimental, non-standard capabilities that the client supports.",
                     "type": "object"
                 },
                 "extensions": {
                     "additionalProperties": {
-                        "$ref": "#/$defs/JSONObject"
+                        "additionalProperties": {
+                            "$ref": "#/$defs/JSONValue"
+                        },
+                        "type": "object"
                     },
                     "description": "Optional MCP extensions that the client supports. Keys are extension identifiers\n(e.g., \"io.modelcontextprotocol/oauth-client-credentials\"), and values are\nper-extension settings objects. An empty object indicates support with no settings.\n\nKeys MUST follow the {@link MetaObject`_meta` key naming rules}, with a\nmandatory prefix.",
                     "type": "object"
@@ -343,12 +355,18 @@
                     "description": "Present if the client supports sampling from an LLM.",
                     "properties": {
                         "context": {
-                            "$ref": "#/$defs/JSONObject",
-                            "description": "Whether the client supports context inclusion via `includeContext` parameter.\nIf not declared, servers SHOULD only use `includeContext: \"none\"` (or omit it)."
+                            "additionalProperties": {
+                                "$ref": "#/$defs/JSONValue"
+                            },
+                            "description": "Whether the client supports context inclusion via `includeContext` parameter.\nIf not declared, servers SHOULD only use `includeContext: \"none\"` (or omit it).",
+                            "type": "object"
                         },
                         "tools": {
-                            "$ref": "#/$defs/JSONObject",
-                            "description": "Whether the client supports tool use via `tools` and `toolChoice` parameters."
+                            "additionalProperties": {
+                                "$ref": "#/$defs/JSONValue"
+                            },
+                            "description": "Whether the client supports tool use via `tools` and `toolChoice` parameters.",
+                            "type": "object"
                         }
                     },
                     "type": "object"
@@ -621,8 +639,11 @@
                     "type": "array"
                 },
                 "metadata": {
-                    "$ref": "#/$defs/JSONObject",
-                    "description": "Optional metadata to pass through to the LLM provider. The format of this metadata is provider-specific."
+                    "additionalProperties": {
+                        "$ref": "#/$defs/JSONValue"
+                    },
+                    "description": "Optional metadata to pass through to the LLM provider. The format of this metadata is provider-specific.",
+                    "type": "object"
                 },
                 "modelPreferences": {
                     "$ref": "#/$defs/ModelPreferences",
@@ -643,10 +664,10 @@
                 },
                 "toolChoice": {
                     "$ref": "#/$defs/ToolChoice",
-                    "description": "Controls how the model uses tools.\nThe client MUST return an error if this field is provided but {@link ClientCapabilities.sampling.tools} is not declared.\nDefault is `{ mode: \"auto\" }`."
+                    "description": "Controls how the model uses tools.\nServers MUST NOT provide this field unless the client declares {@link ClientCapabilities.sampling.tools}.\nDefault is `{ mode: \"auto\" }`."
                 },
                 "tools": {
-                    "description": "Tools that the model may use during generation.\nThe client MUST return an error if this field is provided but {@link ClientCapabilities.sampling.tools} is not declared.",
+                    "description": "Tools that the model may use during generation.\nServers MUST NOT provide this field unless the client declares {@link ClientCapabilities.sampling.tools}.",
                     "items": {
                         "$ref": "#/$defs/Tool"
                     },
@@ -942,7 +963,7 @@
                             {
                                 "type": [
                                     "string",
-                                    "integer",
+                                    "number",
                                     "boolean"
                                 ]
                             }
@@ -1395,7 +1416,7 @@
             "type": "object"
         },
         "InvalidParamsError": {
-            "description": "A JSON-RPC error indicating that the method parameters are invalid or malformed.\n\nIn MCP, this error is returned in various contexts when request parameters fail validation:\n\n- **Tools**: Unknown tool name, or a request that does not satisfy the `CallToolRequest` schema. Invalid tool arguments are instead reported as tool execution errors, with `isError` set to true\n- **Prompts**: Unknown prompt name or missing required arguments\n- **Pagination**: Invalid or expired cursor values\n- **Logging** (deprecated): Invalid log level\n- **Elicitation**: Server requests an elicitation mode not declared in client capabilities\n- **Sampling** (deprecated): Missing tool result or tool results mixed with other content",
+            "description": "A JSON-RPC error indicating that the method parameters are invalid or malformed.\n\nIn MCP, this error is returned in various contexts when request parameters fail validation:\n\n- **Tools**: Unknown tool name, or a request that does not satisfy the `CallToolRequest` schema. Invalid tool arguments are instead reported as tool execution errors, with `isError` set to true\n- **Prompts**: Unknown prompt name or missing required arguments\n- **Pagination**: Invalid or expired cursor values\n- **Logging** (deprecated): Invalid log level\n- **Sampling** (deprecated): Missing tool result or tool results mixed with other content",
             "properties": {
                 "code": {
                     "const": -32602,
@@ -1566,23 +1587,13 @@
             "type": "object"
         },
         "JSONValue": {
-            "anyOf": [
-                {
-                    "$ref": "#/$defs/JSONObject"
-                },
-                {
-                    "items": {
-                        "$ref": "#/$defs/JSONValue"
-                    },
-                    "type": "array"
-                },
-                {
-                    "type": [
-                        "string",
-                        "integer",
-                        "boolean"
-                    ]
-                }
+            "type": [
+                "string",
+                "number",
+                "boolean",
+                "null",
+                "object",
+                "array"
             ]
         },
         "LegacyTitledEnumSchema": {
@@ -2868,7 +2879,7 @@
             "type": "object"
         },
         "ResourceListChangedNotification": {
-            "description": "An optional notification from the server to the client, informing it that the list of resources it can read from has changed. This is only delivered on a {@link SubscriptionsListenRequestsubscriptions/listen} stream when the client requested it via the `resourcesListChanged` filter field.",
+            "description": "An optional notification from the server to the client, informing it that the list of resources or resource templates it can read from has changed. This is only delivered on a {@link SubscriptionsListenRequestsubscriptions/listen} stream when the client requested it via the `resourcesListChanged` filter field.",
             "properties": {
                 "jsonrpc": {
                     "const": "2.0",
@@ -3133,26 +3144,38 @@
             "description": "Capabilities that a server may support. Known capabilities are defined here, in this schema, but this is not a closed set: any server can define its own, additional capabilities.",
             "properties": {
                 "completions": {
-                    "$ref": "#/$defs/JSONObject",
-                    "description": "Present if the server supports argument autocompletion suggestions."
+                    "additionalProperties": {
+                        "$ref": "#/$defs/JSONValue"
+                    },
+                    "description": "Present if the server supports argument autocompletion suggestions.",
+                    "type": "object"
                 },
                 "experimental": {
                     "additionalProperties": {
-                        "$ref": "#/$defs/JSONObject"
+                        "additionalProperties": {
+                            "$ref": "#/$defs/JSONValue"
+                        },
+                        "type": "object"
                     },
                     "description": "Experimental, non-standard capabilities that the server supports.",
                     "type": "object"
                 },
                 "extensions": {
                     "additionalProperties": {
-                        "$ref": "#/$defs/JSONObject"
+                        "additionalProperties": {
+                            "$ref": "#/$defs/JSONValue"
+                        },
+                        "type": "object"
                     },
                     "description": "Optional MCP extensions that the server supports. Keys are extension identifiers\n(e.g., \"io.modelcontextprotocol/tasks\"), and values are per-extension settings\nobjects. An empty object indicates support with no settings.\n\nKeys MUST follow the {@link MetaObject`_meta` key naming rules}, with a\nmandatory prefix.",
                     "type": "object"
                 },
                 "logging": {
-                    "$ref": "#/$defs/JSONObject",
-                    "description": "Present if the server supports sending log messages to the client."
+                    "additionalProperties": {
+                        "$ref": "#/$defs/JSONValue"
+                    },
+                    "description": "Present if the server supports sending log messages to the client.",
+                    "type": "object"
                 },
                 "prompts": {
                     "description": "Present if the server offers any prompt templates.",
@@ -3168,7 +3191,7 @@
                     "description": "Present if the server offers any resources to read.",
                     "properties": {
                         "listChanged": {
-                            "description": "Whether this server supports notifications for changes to the resource list.",
+                            "description": "Whether this server supports notifications for changes to the resource list or the resource template list.",
                             "type": "boolean"
                         },
                         "subscribe": {

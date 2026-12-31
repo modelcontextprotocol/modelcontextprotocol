@@ -6,6 +6,7 @@ const config = {
   sort: ["source-order"],
   excludeInternal: true,
   excludeTags: [
+    "@additionalProperties",
     "@format",
     "@maximum",
     "@minimum",

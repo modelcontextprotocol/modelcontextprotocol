@@ -171,6 +171,8 @@ To invoke a tool, clients send a `tools/call` request:
 }
 ```
 
+If the response to a `tools/call` request is lost, the tool may already have run, and calling it again can repeat its effects. For tools from trusted servers, the `readOnlyHint` and `idempotentHint` [annotations](/specification/draft/schema#toolannotations) can help clients decide whether a retry is safe.
+
 ### Input Required Tool Results
 
 Servers **MAY** respond to `tools/call` with an [`InputRequiredResult`](/specification/draft/basic/patterns/mrtr#inputrequiredresult) to indicate that additional input is needed before the tool call can be completed. This follows the [multi round-trip requests](/specification/draft/basic/patterns/mrtr#multi-round-trip-requests) mechanism.
@@ -500,7 +502,7 @@ Embedded resources support the same [Resource annotations](/specification/draft/
 
 #### Structured Content
 
-**Structured** content is returned as a JSON value in the `structuredContent` field of a result. This can be any JSON value (object, array, string, number, boolean, or null) that conforms to the tool's `outputSchema` if one is defined.
+**Structured** content is returned as a JSON value in the `structuredContent` field of a result. This can be any JSON value (object, array, string, number, boolean, or null).
 
 For backwards compatibility, a tool that returns structured content SHOULD also return the serialized JSON in a TextContent block.
 
@@ -514,7 +516,7 @@ For backwards compatibility, a tool that returns structured content SHOULD also 
 #### Output Schema
 
 Tools may also provide an output schema for validation of structured results.
-If an output schema is provided:
+If an output schema is provided, these rules apply unless `isError` is `true`:
 
 - Servers **MUST** provide structured results that conform to this schema.
 - Clients **SHOULD** validate structured results against this schema.
